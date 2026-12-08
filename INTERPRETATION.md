@@ -6,11 +6,11 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 
 ## Part 2 — Logins by day of week
 
-[Does the day-of-week pattern make sense? Does the chart make anything easier to see than the numbers alone?]
+[The logins by day of week makes complete sense. Monday and Friday are all relatively equal where as Satruday is far fewer and Sunday even fewer. This follows my hypothesis of how this chart should appear.]
 
 ## Part 3 — The failure-rate list
 
-[What did you notice at the very top of the username failure-rate ranking, and why is it suspicious?]
+[The very top of the username failure-rate ranking is suspicious because not only does EJeanneau51 have a far higher volume of attempts but also an 81.99% failure rate.]
 
 **Post-termination logins:** [A sentence or two describing what you found.]
 
