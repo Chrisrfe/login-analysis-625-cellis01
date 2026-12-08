@@ -22,11 +22,21 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 
 Your candidate and one-sentence reasoning:
 
-[Your answer and reasoning.]
+[My candidates are IAbberley18 and HJosephson14, with CBelvin7 as a secondary guess. They were consistently active around the 418 gaps at about 1.7–2× the rate their normal activity would predict, across every test I ran. I found further digging didn't particulary provide more substantial evidence but they were the best option.]
 
 The agent's take:
-- Agent's answer: [paste it]
-- Do you agree? [yes/no, and why or why not]
+- Agent's answer: [I'll read the attached document first so the justification matches its policy and background.
+
+**Justification (two sentences):**
+Across three separate views of the data (users adjacent to the gaps, users in session at the gap times, and schedule match), IAbberley18 and HJosephson14 were each active during the deleted records' windows at roughly 1.7–2x the rate chance would predict, and the result held in every test. Because the log doesn't record who modified the database, we treat this as a basis for prioritizing access-rights review and interviews, not as a conclusion about who deleted the records.
+
+**One additional test: a placebo (permutation) test on the gap windows.**
+- **Setup:** Keep the real gaps' count and durations, but move them to random times that match the real ones on hour of day and day of week. Do this a few thousand times. In each run, calculate every employee's activity rate during the fake windows, then rank all employees.
+- **Question it answers:** How often do the top one or two users in a random run look as elevated (about 1.7–2x) as these two do in the real data, and how often do the same two names land at the top? Someone is always at the top of a ranking of many users, and the three original tests reuse the same gaps and so aren't independent. This test shows whether these two are unusual among all employees or just the highest of a large pool.
+- **Reading the result:** If both users rank in roughly the top 5% of the placebo distribution, the lead holds. If a similar result shows up often in the random runs, the 1.7–2x figure is within normal variation and shouldn't be relied on.
+
+I only had the policy and background document, not `login_log.csv.gz` or `employee_data.csv`, so I haven't run anything. The justification is based on the figures you gave me.]
+- Do you agree? [I think considering them as the lead candidates for futher questioning/ interviewing is a wise idea instead of immediately resulting a conclusion. The placebo test is fascinating as it assumes that someone HAS to be ranked the highest and it could just be chance that places them there. I think the most important data missing to solve this is who has access to deleting the records? I feel that would be a great way to slim down the options!]
 
 ## Part 5 — Holidays
 
