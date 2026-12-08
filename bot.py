@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 import matplotlib
+import matplotlib.ticker
 
 matplotlib.use("Agg")  # must be set before pyplot is imported
 import matplotlib.pyplot as plt  # noqa: E402
@@ -169,8 +170,97 @@ def clean_outputs(out: Path) -> None:
 # ---------------------------------------------------------------- parts
 # Each part writes only its own FACTS.md section. Stubs for now.
 
-def part2(log, emp, facts, out):
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+            "Saturday", "Sunday"]
+
+
+def total_attempts(log: pd.DataFrame) -> int:
+    """(a) Every row is one login attempt."""
+    return int(len(log))
+
+
+def failure_pct(log: pd.DataFrame) -> float:
+    """(b) Failed attempts as a percentage of all attempts, 2 decimals."""
+    failures = int((log["LoginSuccess"] == "Failure").sum())
+    return round(failures / len(log) * 100, 2)
+
+
+def attempts_by_weekday(log: pd.DataFrame) -> pd.DataFrame:
+    """(c) Attempts per day of week, in fixed Monday-to-Sunday order."""
+    counts = log["Date"].dt.day_name().value_counts()
+    counts = counts.reindex(WEEKDAYS, fill_value=0).astype("int64")
+    return pd.DataFrame({"DayOfWeek": WEEKDAYS, "Attempts": counts.values})
+
+
+def weekday_chart(counts: pd.DataFrame, out: Path) -> str:
+    """(c) Bar chart of attempts by day of week; returns the file name."""
+    name = "logins_by_weekday.png"
+    fig, ax = plt.subplots(figsize=(9, 5))
+    bars = ax.bar(counts["DayOfWeek"], counts["Attempts"], color="#4C72B0")
+    ax.bar_label(bars, labels=[f"{v:,}" for v in counts["Attempts"]],
+                 padding=3, fontsize=9)
+    ax.set_title("Login attempts by day of week (May–Nov 2022)")
+    ax.set_xlabel("Day of week")
+    ax.set_ylabel("Login attempts")
+    ax.yaxis.set_major_formatter(
+        matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.margins(y=0.1)
+    fig.tight_layout()
+    save_chart(fig, out, name)
+    return name
+
+
+AVG_DEFINITION = (
+    "total login attempts by usernames found in employee_data.csv ÷ the "
+    "number of distinct (UserName, Date) pairs with at least one attempt "
+    "(pooled over all employee-days). Usernames not in the employee file "
+    "are excluded."
+)
+
+
+def avg_attempts_per_active_day(log: pd.DataFrame, emp: pd.DataFrame) -> dict:
+    """(d) Pooled average attempts per employee per active day."""
+    emp_log = log[log["UserName"].isin(set(emp["UserName"]))]
+    user_days = emp_log.groupby(["UserName", "Date"]).size()
+    excluded = log[~log["UserName"].isin(set(emp["UserName"]))]
+    return {
+        "average": round(int(user_days.sum()) / len(user_days), 2),
+        "attempts": int(user_days.sum()),
+        "user_days": int(len(user_days)),
+        "employees": int(emp_log["UserName"].nunique()),
+        "excluded": excluded.groupby("UserName").size()
+                            .sort_index().astype("int64").to_dict(),
+    }
+
+
+def part2_basics(log, emp, facts, out):
     """Part 2 — Basic questions."""
+    n = total_attempts(log)
+    facts.add(2, f"**a. Total login attempts:** {n:,}")
+
+    pct = failure_pct(log)
+    failures = int((log["LoginSuccess"] == "Failure").sum())
+    facts.add(2, f"**b. Failed logins:** {pct:.2f}% "
+                 f"({failures:,} of {n:,} attempts)")
+
+    counts = attempts_by_weekday(log)
+    rows = ["| Day of week | Login attempts |", "|---|---:|"]
+    rows += [f"| {d} | {a:,} |"
+             for d, a in zip(counts["DayOfWeek"], counts["Attempts"])]
+    rows.append(f"| **Total** | **{int(counts['Attempts'].sum()):,}** |")
+    facts.add(2, "**c. Login attempts by day of week:**")
+    facts.add(2, "\n".join(rows))
+    chart = weekday_chart(counts, out)
+    facts.chart(2, "Login attempts by day of week", chart)
+
+    avg = avg_attempts_per_active_day(log, emp)
+    excluded = ", ".join(f"{u} ({c:,} attempts)"
+                         for u, c in avg["excluded"].items()) or "none"
+    facts.add(2, f"**d. Average login attempts per employee per active day:** "
+                 f"{avg['average']:.2f} "
+                 f"({avg['attempts']:,} attempts ÷ {avg['user_days']:,} "
+                 f"employee-days, {avg['employees']:,} employees)")
+    facts.add(2, f"Definition: {AVG_DEFINITION} Excluded: {excluded}.")
 
 
 def part3(log, emp, facts, out):
@@ -193,7 +283,7 @@ def part7(log, emp, facts, out):
     """Part 7 — Find something on your own."""
 
 
-PARTS = [part2, part3, part4, part5, part6, part7]
+PARTS = [part2_basics, part3, part4, part5, part6, part7]
 
 
 # ---------------------------------------------------------------- driver
