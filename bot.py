@@ -426,6 +426,38 @@ def post_termination_summary(after: pd.DataFrame) -> pd.DataFrame:
                                kind="mergesort").reset_index(drop=True)
 
 
+INACTIVE_AS_OF = pd.Timestamp("2022-12-01")
+INACTIVE_DAYS = 30
+
+
+def inactive_accounts(log: pd.DataFrame, emp: pd.DataFrame,
+                      as_of: pd.Timestamp = INACTIVE_AS_OF,
+                      threshold: int = INACTIVE_DAYS) -> tuple[pd.DataFrame, dict]:
+    """Current employees whose last successful login is >= threshold days
+    before as_of.
+
+    Not terminated = blank EndDate. Only successful logins count.
+    TimeToLogin = as_of - last successful login date, in calendar days.
+    Sorted by TimeToLogin desc, then UserName asc.
+    """
+    current = set(emp.loc[emp["EndDate"].isna(), "UserName"])
+    cur_log = log[log["UserName"].isin(current)]
+    success = cur_log[cur_log["LoginSuccess"] == "Success"]
+    last = success.groupby("UserName")["Date"].max().reset_index()
+    last = last.rename(columns={"Date": "LastLoginDate"})
+    last["TimeToLogin"] = (as_of - last["LastLoginDate"]).dt.days.astype("int64")
+    flagged = last[last["TimeToLogin"] >= threshold]
+    flagged = flagged.sort_values(["TimeToLogin", "UserName"],
+                                  ascending=[False, True], kind="mergesort")
+    stats = {
+        "current": len(current),
+        "with_success": int(len(last)),
+        "attempts_no_success": int(cur_log["UserName"].nunique() - len(last)),
+        "never_in_log": len(current - set(log["UserName"])),
+    }
+    return flagged.reset_index(drop=True), stats
+
+
 def part3_employees(log, emp, facts, out):
     """Part 3 — Employee analysis."""
     table = employee_login_counts(log, emp)
@@ -506,6 +538,27 @@ def part3_employees(log, emp, facts, out):
         listing.append(f"| {le} | {name} | {_ymd(end)} | {_ymd(day)} | {ok} |")
     listing += ["", "</details>"]
     facts.add(3, "\n".join(listing))
+
+    inactive, st = inactive_accounts(log, emp)
+    facts.add(3, f"### Inactive accounts ({INACTIVE_DAYS}+ days, not terminated)")
+    facts.add(3, f"Definition: not terminated = blank EndDate "
+                 f"({st['current']:,} employees). Only successful logins "
+                 f"count; failed attempts do not reset the clock. In scope: "
+                 f"the {st['with_success']:,} current employees with at least "
+                 f"one successful login in the data ({st['never_in_log']:,} "
+                 f"never appear in the log; {st['attempts_no_success']:,} "
+                 f"have attempts but no successful login). TimeToLogin = "
+                 f"{_ymd(INACTIVE_AS_OF)} − date of last successful login, in "
+                 f"calendar days; flagged when TimeToLogin ≥ {INACTIVE_DAYS}. "
+                 f"Sorted by TimeToLogin descending, then UserName ascending.")
+    facts.add(3, f"**Inactive accounts:** {len(inactive):,} as of "
+                 f"{_ymd(INACTIVE_AS_OF)}")
+    rows = ["| UserName | LastLoginDate | TimeToLogin (days) |",
+            "|---|---|---:|"]
+    rows += [f"| {u} | {_ymd(d)} | {t:,} |" for u, d, t in
+             zip(inactive["UserName"], inactive["LastLoginDate"],
+                 inactive["TimeToLogin"])]
+    facts.add(3, "\n".join(rows))
 
 
 def part4(log, emp, facts, out):
