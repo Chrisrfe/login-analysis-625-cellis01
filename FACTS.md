@@ -4941,7 +4941,24 @@ Method: hour of LoginTime (00–23). Other holidays column = total attempts in t
 
 ## Part 6 — Travel distance
 
-_Not yet computed._
+Scope: U.S. logins only (filtered before pairing), all attempts (successes and failures), consecutive logins per username sorted by LoginDateTime (ties by LogEntry): 1,281,988 pairs. Distance = haversine on Latitude/Longitude (Earth radius 3,958.8 miles); speed = miles ÷ hours elapsed. Zero-elapsed rule: 0 miles → 0 mph; 0 hours with distance > 0 → infinite (simultaneous). 477 pairs have zero elapsed time; 0 of them have any distance.
+
+Threshold: flag = implied speed > 100 mph AND distance ≥ 250 miles. Why: faster than any car over a distance that would need a flight; the 250-mile floor keeps city-level imprecision in the coordinates (99% of pairs are under 7.3 miles apart) from creating false flags.
+
+**Flagged pairs:** 31 (1 username); **same-day among flagged:** 0. Full list in distance_flags.csv.
+
+Context:
+- T1 (> 500 mph and ≥ 100 miles): 0 pairs, 0 usernames
+- T3 (> 50 mph and ≥ 100 miles): 73 pairs, 6 usernames
+- Same-day pairs ≥ 250 miles, any speed: 0 of 769
+
+| UserName | Flagged pairs | Both ends successful | State pairs | First flagged | Last flagged | Max mph |
+|---|---:|---:|---|---|---|---:|
+| MPiddlesden66 | 31 | 23 | Illinois → California (18); California → Illinois (13) | 2022-05-02 | 2022-11-16 | 219.44 |
+
+Time-zone caveat: the data does not state LoginTime's time zone; if it is local time, cross-time-zone pairs' elapsed hours, and so their implied speeds, are off by the zone difference (e.g. 2 hours Illinois↔California).
+
+![U.S. consecutive logins: distance vs. time](charts/travel_distance_vs_time.png)
 
 ## Part 7 — Find something on your own
 
