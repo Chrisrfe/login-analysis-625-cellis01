@@ -458,6 +458,21 @@ def inactive_accounts(log: pd.DataFrame, emp: pd.DataFrame,
     return flagged.reset_index(drop=True), stats
 
 
+def non_employee_attempts(log: pd.DataFrame, emp: pd.DataFrame) -> pd.DataFrame:
+    """Log rows whose UserName is not in the employee file (anti-join)."""
+    return log[~log["UserName"].isin(set(emp["UserName"]))]
+
+
+def failures_by_country(attempts: pd.DataFrame) -> pd.DataFrame:
+    """Failed attempts per Country, sorted by count desc, then Country asc."""
+    failed = attempts[attempts["LoginSuccess"] == "Failure"]
+    by = failed.groupby("Country").size().rename("Failures").reset_index()
+    by["Failures"] = by["Failures"].astype("int64")
+    by["Pct"] = by["Failures"] / len(failed) * 100 if len(failed) else 0.0
+    return by.sort_values(["Failures", "Country"], ascending=[False, True],
+                          kind="mergesort").reset_index(drop=True)
+
+
 def part3_employees(log, emp, facts, out):
     """Part 3 — Employee analysis."""
     table = employee_login_counts(log, emp)
@@ -558,6 +573,38 @@ def part3_employees(log, emp, facts, out):
     rows += [f"| {u} | {_ymd(d)} | {t:,} |" for u, d, t in
              zip(inactive["UserName"], inactive["LastLoginDate"],
                  inactive["TimeToLogin"])]
+    facts.add(3, "\n".join(rows))
+
+    non = non_employee_attempts(log, emp)
+    n_non = len(non)
+    n_ok = int((non["LoginSuccess"] == "Success").sum())
+    n_fail = int((non["LoginSuccess"] == "Failure").sum())
+    pct = (lambda k: k / n_non * 100 if n_non else 0.0)
+    facts.add(3, "### Non-employee logins")
+    facts.add(3, "Definition: login attempts whose UserName does not exactly "
+                 "match any UserName in employee_data.csv.")
+    facts.add(3, f"**1. Attempts with no matching employee:** {n_non:,} "
+                 f"({non['UserName'].nunique():,} distinct "
+                 f"username{'' if non['UserName'].nunique() == 1 else 's'}, "
+                 f"{non['IPAddress'].nunique():,} distinct IP addresses)")
+    users = (non.groupby("UserName").size().rename("Attempts").reset_index()
+             .sort_values(["Attempts", "UserName"], ascending=[False, True],
+                          kind="mergesort"))
+    rows = ["| UserName | Attempts |", "|---|---:|"]
+    rows += [f"| {u} | {a:,} |" for u, a in
+             zip(users["UserName"], users["Attempts"])]
+    facts.add(3, "\n".join(rows))
+    facts.add(3, f"**2. Succeeded vs. failed:** {n_ok:,} succeeded "
+                 f"({pct(n_ok):.2f}%), {n_fail:,} failed ({pct(n_fail):.2f}%)")
+    by = failures_by_country(non)
+    facts.add(3, f"**3. Non-employee failures by country:** {len(by):,} "
+                 f"countries")
+    rows = ["| Country | Failures | % of non-employee failures |",
+            "|---|---:|---:|"]
+    rows += [f"| {c} | {f:,} | {p:.2f}% |" for c, f, p in
+             zip(by["Country"], by["Failures"], by["Pct"])]
+    rows.append(f"| **Total** | **{n_fail:,}** | "
+                f"**{100.0 if n_fail else 0.0:.2f}%** |")
     facts.add(3, "\n".join(rows))
 
 
