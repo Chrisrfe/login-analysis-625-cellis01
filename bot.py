@@ -41,6 +41,7 @@ OWNED_CSVS: list[str] = [
     "employee_logins.csv",
     "missing_log_entries.csv",
     "holiday_summary.csv",
+    "holiday_july4_breakdown.csv",
 ]
 
 # Files and folders bot.py must never delete or write.
@@ -1156,6 +1157,153 @@ def holiday_chart(summary: pd.DataFrame, out: Path) -> str:
     return name
 
 
+JULY4 = pd.Timestamp("2022-07-04")
+
+
+def holiday_split(log: pd.DataFrame,
+                  focus: pd.Timestamp = JULY4) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Rows on the focus holiday, and rows on the other holidays."""
+    others = [d for _, d in HOLIDAYS if d != focus]
+    return log[log["Date"] == focus], log[log["Date"].isin(others)]
+
+
+def _outcome_counts(df: pd.DataFrame, key: str) -> pd.DataFrame:
+    """Attempts, Successes, Failures per value of key."""
+    ok = df["LoginSuccess"] == "Success"
+    t = (pd.DataFrame({key: df[key], "ok": ok})
+         .groupby(key).agg(Attempts=("ok", "size"), Successes=("ok", "sum")))
+    t = t.astype("int64")
+    t["Failures"] = t["Attempts"] - t["Successes"]
+    return t
+
+
+def july4_breakdown(log: pd.DataFrame, emp: pd.DataFrame) -> pd.DataFrame:
+    """Long table: every username and country seen on any holiday, with
+    7/4 counts and the other three holidays' counts combined."""
+    j4, other = holiday_split(log)
+    emp_users = set(emp["UserName"])
+    parts = []
+    for breakdown in ("UserName", "Country"):
+        t = _outcome_counts(j4, breakdown).add_prefix("July4").join(
+            _outcome_counts(other, breakdown).add_prefix("OtherHolidays"),
+            how="outer").fillna(0).astype("int64")
+        t = t.rename_axis("Key").reset_index()
+        t.insert(0, "Breakdown", breakdown)
+        t.insert(2, "MatchesEmployee",
+                 t["Key"].map(lambda k: "Yes" if k in emp_users else "No")
+                 if breakdown == "UserName" else "")
+        t = t.sort_values(["July4Attempts", "OtherHolidaysAttempts", "Key"],
+                          ascending=[False, False, True], kind="mergesort")
+        parts.append(t)
+    return pd.concat(parts, ignore_index=True)[
+        ["Breakdown", "Key", "MatchesEmployee", "July4Attempts",
+         "July4Successes", "July4Failures", "OtherHolidaysAttempts",
+         "OtherHolidaysSuccesses", "OtherHolidaysFailures"]]
+
+
+def holiday_ip_counts(log: pd.DataFrame) -> pd.DataFrame:
+    """Attempts and distinct IP addresses on each holiday, in date order."""
+    rows = []
+    for name, day in HOLIDAYS:
+        d = log[log["Date"] == day]
+        rows.append({"Holiday": name, "Date": _ymd(day),
+                     "Attempts": int(len(d)),
+                     "DistinctIPs": int(d["IPAddress"].nunique())})
+    return pd.DataFrame(rows)
+
+
+def july4_hourly(log: pd.DataFrame) -> pd.DataFrame:
+    """Hours 0-23: 7/4 failures, successes, attempts; average attempts per
+    hour across the other three holidays."""
+    j4, other = holiday_split(log)
+    n_other = len(HOLIDAYS) - 1
+    hours = range(24)
+    hour = j4["LoginDateTime"].dt.hour
+    fail = hour[j4["LoginSuccess"] == "Failure"].value_counts() \
+        .reindex(hours, fill_value=0)
+    ok = hour[j4["LoginSuccess"] == "Success"].value_counts() \
+        .reindex(hours, fill_value=0)
+    oth = other["LoginDateTime"].dt.hour.value_counts() \
+        .reindex(hours, fill_value=0)
+    return pd.DataFrame({"Hour": list(hours),
+                         "July4Failures": fail.to_numpy().astype("int64"),
+                         "July4Successes": ok.to_numpy().astype("int64"),
+                         "July4Attempts": (fail + ok).to_numpy().astype("int64"),
+                         "OtherHolidaysAvgAttempts": oth.to_numpy() / n_other})
+
+
+def july4_facts(log: pd.DataFrame, emp: pd.DataFrame, facts: "Facts",
+                out: Path) -> None:
+    """Part 5.5: Independence Day compared with the other three holidays."""
+    other_names = ", ".join(n for n, d in HOLIDAYS if d != JULY4)
+    brk = july4_breakdown(log, emp)
+    write_csv(brk, out, "holiday_july4_breakdown.csv")
+    users = brk[brk["Breakdown"] == "UserName"]
+    countries = brk[brk["Breakdown"] == "Country"]
+    j4_users = users[users["July4Attempts"] > 0]
+
+    facts.add(5, f"### Independence Day ({_ymd(JULY4)}) breakdown")
+    facts.add(5, f"\"Other holidays\" below = {other_names}, combined. Full "
+                 f"username and country breakdown (every key seen on any of "
+                 f"the four holidays) in holiday_july4_breakdown.csv.")
+
+    top = j4_users.head(GAP_TOP_N)
+    cutoff = int(top["July4Attempts"].iloc[-1]) if len(top) else 0
+    tied = int((j4_users["July4Attempts"] == cutoff).sum())
+    shown = int((top["July4Attempts"] == cutoff).sum())
+    facts.add(5, f"**1. By username:** top {len(top)} of {len(j4_users):,} "
+                 f"usernames active on 7/4.")
+    facts.add(5, f"Method: sorted by 7/4 attempts descending, then attempts "
+                 f"on the other holidays descending, then UserName. "
+                 f"{tied:,} usernames have {cutoff:,} attempts on 7/4; the "
+                 f"first {shown:,} of them by that order are shown.")
+    rows = ["| UserName | 7/4 attempts | 7/4 successes | 7/4 failures "
+            "| Matches employee | Other holidays attempts |",
+            "|---|---:|---:|---:|---|---:|"]
+    rows += [f"| {r.Key} | {r.July4Attempts:,} | {r.July4Successes:,} "
+             f"| {r.July4Failures:,} | {r.MatchesEmployee} "
+             f"| {r.OtherHolidaysAttempts:,} |" for r in top.itertuples()]
+    facts.add(5, "\n".join(rows))
+
+    facts.add(5, "**2. By country:**")
+    facts.add(5, "Method: every country seen on any of the four holidays; "
+                 "sorted by 7/4 attempts descending, then other-holiday "
+                 "attempts descending, then Country.")
+    rows = ["| Country | 7/4 attempts | 7/4 successes | 7/4 failures "
+            "| Other holidays attempts | Other holidays successes "
+            "| Other holidays failures |",
+            "|---|---:|---:|---:|---:|---:|---:|"]
+    rows += [f"| {r.Key} | {r.July4Attempts:,} | {r.July4Successes:,} "
+             f"| {r.July4Failures:,} | {r.OtherHolidaysAttempts:,} "
+             f"| {r.OtherHolidaysSuccesses:,} | {r.OtherHolidaysFailures:,} |"
+             for r in countries.itertuples()]
+    facts.add(5, "\n".join(rows))
+
+    ips = holiday_ip_counts(log)
+    facts.add(5, "**3a. Distinct IP addresses per holiday:**")
+    rows = ["| Holiday | Date | Attempts | Distinct IP addresses |",
+            "|---|---|---:|---:|"]
+    rows += [f"| {r.Holiday} | {r.Date} | {r.Attempts:,} | {r.DistinctIPs:,} |"
+             for r in ips.itertuples()]
+    facts.add(5, "\n".join(rows))
+
+    hourly = july4_hourly(log)
+    facts.add(5, "**3b. Attempts by hour of day on 7/4:**")
+    facts.add(5, f"Method: hour of LoginTime (00–23). Other holidays column = "
+                 f"total attempts in that hour across the other "
+                 f"{len(HOLIDAYS) - 1} holidays ÷ {len(HOLIDAYS) - 1}.")
+    rows = ["| Hour | 7/4 failures | 7/4 successes | 7/4 attempts "
+            "| Other holidays avg attempts |", "|---:|---:|---:|---:|---:|"]
+    rows += [f"| {r.Hour:02d}:00 | {r.July4Failures:,} | {r.July4Successes:,} "
+             f"| {r.July4Attempts:,} | {r.OtherHolidaysAvgAttempts:.1f} |"
+             for r in hourly.itertuples()]
+    rows.append(f"| **Total** | **{int(hourly['July4Failures'].sum()):,}** "
+                f"| **{int(hourly['July4Successes'].sum()):,}** "
+                f"| **{int(hourly['July4Attempts'].sum()):,}** "
+                f"| **{hourly['OtherHolidaysAvgAttempts'].sum():.1f}** |")
+    facts.add(5, "\n".join(rows))
+
+
 def part5_holidays(log, emp, facts, out):
     """Part 5 — Holidays."""
     start, end = log["Date"].min(), log["Date"].max()
@@ -1190,6 +1338,8 @@ def part5_holidays(log, emp, facts, out):
                                     summary["BaselineMethod"])) + ".")
     chart = holiday_chart(summary, out)
     facts.chart(5, "Holiday login attempts vs. Baseline A", chart)
+
+    july4_facts(log, emp, facts, out)
 
 
 def part6(log, emp, facts, out):
