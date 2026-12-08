@@ -4748,7 +4748,31 @@ Definition: login attempts whose UserName does not exactly match any UserName in
 
 ## Part 4 — Data integrity
 
-_Not yet computed._
+### Missing LogEntry numbers
+
+Definition: LogEntry should increase by exactly 1 for every attempt, with no gaps. Every whole number from the smallest to the largest LogEntry in the log is expected; any number not present is missing.
+
+| Item | Value |
+|---|---:|
+| Smallest LogEntry | 5,042,020 |
+| Largest LogEntry | 6,334,638 |
+| LogEntry numbers expected in range | 1,292,619 |
+| Log rows | 1,292,180 |
+| Distinct LogEntry values present | 1,292,180 |
+| **Missing LogEntry numbers** | **439** |
+
+**Missing LogEntry numbers:** 439, from 5,212,408 to 5,654,980. Full list in missing_log_entries.csv (sorted ascending).
+
+| Gap length (consecutive missing numbers) | Gaps | Missing numbers |
+|---:|---:|---:|
+| 1 | 399 | 399 |
+| 2 | 17 | 34 |
+| 3 | 2 | 6 |
+| **Total** | **418** | **439** |
+
+### Duplicate LogEntry values
+
+**Duplicate LogEntry values:** 0. Every one of the 1,292,180 log rows has a distinct LogEntry.
 
 ## Part 5 — Holidays
 
