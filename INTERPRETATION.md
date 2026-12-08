@@ -6,11 +6,11 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 
 ## Part 2 — Logins by day of week
 
-The logins by day of week makes complete sense. Monday and Friday are all relatively equal where as Satruday is far fewer and Sunday even fewer. This follows my hypothesis of how this chart should appear.
+The logins by day of week makes complete sense. Monday and Friday are all relatively equal where as Satruday is far fewer and Sunday even fewer. This follows my hypothesis of how this chart should appear. The chart also makes the weekday vs. weekend drop obvious right away, and it shows that Monday through Friday are all about the same, which is harder to notice just reading the numbers.
 
 ## Part 3 — The failure-rate list
 
-The very top of the username failure-rate ranking is suspicious because not only does EJeanneau51 have a far higher volume of attempts but also an 81.99% failure rate.
+The top of the list is suspicious for two reasons. Admin is #1 with a 100% failure rate (1,277 attempts, zero successes) and isn't in the employee file at all. EJeanneau51 is #2 with an 81.99% failure rate on over 10,500 attempts, which stands out because every other high-volume user fails less than 35% of the time.
 
 **Post-termination logins:** I found 4,595 logins (3,413 successful) by 5 employees after their termination date. The biggest is Kameko Mathwen, who was terminated in 2013 but still logged in over 3,200 times in 2022
 
@@ -42,7 +42,7 @@ I only had the policy and background document, not `login_log.csv.gz` or `employ
 
 Your baseline/expectation and what the bot found:
 
-I believe that holidays logins should be far below typical weekly logins, including possibly lower than a normal sundays login
+I believe that holidays logins should be far below typical weekly logins, including possibly lower than a normal sundays login. The bot found that Memorial Day (164), Labor Day (169) and Thanksgiving (180) were all around 2% of a normal day, as expected. Independence Day had 8,533 attempts, about 105% of a normal Monday, but only 75 were successful, and almost all of the rest were failed attempts from one account in North Korea.
 
 The agent's take:
 - Agent's answer: **Independence Day (2022-07-04) is the one that doesn't match.** The other three holidays ran at about 2% of baseline, with 164 to 180 attempts against roughly 8,000 on a normal Monday or Thursday. July 4 had 8,533 attempts, which is 105% of baseline.
