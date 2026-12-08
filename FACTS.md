@@ -4686,6 +4686,66 @@ Definition: not terminated = blank EndDate (469 employees). Only successful logi
 | AFilon70 | 2022-08-16 | 107 |
 | EJeanneau51 | 2022-10-17 | 45 |
 
+### Non-employee logins
+
+Definition: login attempts whose UserName does not exactly match any UserName in employee_data.csv.
+
+**1. Attempts with no matching employee:** 1,277 (1 distinct username, 330 distinct IP addresses)
+
+| UserName | Attempts |
+|---|---:|
+| Admin | 1,277 |
+
+**2. Succeeded vs. failed:** 0 succeeded (0.00%), 1,277 failed (100.00%)
+
+**3. Non-employee failures by country:** 42 countries
+
+| Country | Failures | % of non-employee failures |
+|---|---:|---:|
+| China | 220 | 17.23% |
+| Canada | 168 | 13.16% |
+| Germany | 159 | 12.45% |
+| United Kingdom | 96 | 7.52% |
+| Taiwan | 63 | 4.93% |
+| Australia | 56 | 4.39% |
+| Hong Kong S.A.R. | 55 | 4.31% |
+| South Korea | 51 | 3.99% |
+| Netherlands | 42 | 3.29% |
+| Italy | 40 | 3.13% |
+| India | 39 | 3.05% |
+| Japan | 32 | 2.51% |
+| Belgium | 31 | 2.43% |
+| Colombia | 21 | 1.64% |
+| Switzerland | 20 | 1.57% |
+| Israel | 18 | 1.41% |
+| Mexico | 17 | 1.33% |
+| Spain | 16 | 1.25% |
+| Thailand | 13 | 1.02% |
+| Turkey | 13 | 1.02% |
+| Sweden | 10 | 0.78% |
+| France | 9 | 0.70% |
+| New Zealand | 9 | 0.70% |
+| Austria | 8 | 0.63% |
+| Finland | 6 | 0.47% |
+| Russia | 6 | 0.47% |
+| Brazil | 5 | 0.39% |
+| Greece | 5 | 0.39% |
+| Kenya | 5 | 0.39% |
+| Malaysia | 5 | 0.39% |
+| Norway | 5 | 0.39% |
+| Trinidad and Tobago | 5 | 0.39% |
+| Bahamas | 4 | 0.31% |
+| Costa Rica | 4 | 0.31% |
+| Czechia | 4 | 0.31% |
+| Guatemala | 4 | 0.31% |
+| Ireland | 4 | 0.31% |
+| Uruguay | 4 | 0.31% |
+| Chile | 2 | 0.16% |
+| Denmark | 1 | 0.08% |
+| Philippines | 1 | 0.08% |
+| Vietnam | 1 | 0.08% |
+| **Total** | **1,277** | **100.00%** |
+
 ## Part 4 — Data integrity
 
 _Not yet computed._
