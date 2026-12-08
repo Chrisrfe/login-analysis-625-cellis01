@@ -4962,4 +4962,56 @@ Time-zone caveat: the data does not state LoginTime's time zone; if it is local 
 
 ## Part 7 — Find something on your own
 
-_Not yet computed._
+### Runs of consecutive failures that end in a success
+
+Scope: every log row except the Admin account and EJeanneau51's North Korea rows (covered in Parts 3 and 5): 1,282,459 rows. Method: for each username, attempts sorted by LoginDateTime (ties by LogEntry); a run is an unbroken streak of failures by one user, counted when that user's next attempt succeeds. Baseline: if every attempt failed independently at the overall failure rate (19.24%), runs of k or more ending in a success ≈ successes (1,035,745) × rate^k. It ignores per-user differences, so it is a yardstick, not a test.
+
+| Measure | Observed | Expected if independent |
+|---|---:|---:|
+| Runs ending in a success (any length) | 187,980 | |
+| Runs of 5+ failures ending in a success | 1,038 (211 users) | 273 |
+| Runs of 8+ failures ending in a success | 45 (32 users) | 1.9 |
+| Longest run ending in a success | 16 failures | |
+
+Runs of up to 16 consecutive failures end in a success; no run length is cut off.
+
+**Fast vs. slow (8+ failures):** time from first to last failure in the run.
+
+| Span of the failures | Runs |
+|---|---:|
+| 5 minutes or less | 14 |
+| 5 to 60 minutes | 6 |
+| 1 to 8 hours | 1 |
+| 8 to 24 hours | 16 |
+| More than 24 hours | 8 |
+
+24 of the 24 runs spanning more than 8 hours end on a later calendar day. Median seconds between failures: 19.5 in fast runs (5 minutes or less), 22.2 in all runs of 5+.
+
+**Where the success came from:** compared with the IP addresses and states of the failures in the same run.
+
+| Success came from | Runs of 8+ | Runs of 5+ |
+|---|---:|---:|
+| same IP, one IP throughout | 19 | 737 |
+| success IP among the failures' IPs | 22 | 249 |
+| different IP, same state | 4 | 52 |
+| different state | 0 | 0 |
+| **Total** | **45** | **1,038** |
+
+Runs of 8+ whose failures span more than one state: 1; more than one IP address: 23.
+
+**Top 10 fast runs** (8+ failures within 5 minutes; 14 in total). Sorted by failures descending, then minutes of failures, then UserName, then start time.
+
+| Rank | UserName | Started | Failures | Minutes of failures | Minutes to success | Success IP | Success state |
+|---:|---|---|---:|---:|---:|---|---|
+| 1 | ABragger43 | 2022-06-23 06:58 | 11 | 3.45 | 3.77 | same | Illinois |
+| 2 | JGuerra86 | 2022-05-17 14:04 | 10 | 2.93 | 1,191.53 | different | Michigan |
+| 3 | MVedeniktov67 | 2022-08-01 17:39 | 9 | 1.87 | 1.98 | same | Utah |
+| 4 | EMaclaine19 | 2022-05-13 10:15 | 9 | 2.58 | 3.05 | same | District of Columbia |
+| 5 | TMcBain2 | 2022-09-06 10:58 | 9 | 2.73 | 1,331.03 | different | California |
+| 6 | BBlint37 | 2022-11-30 10:11 | 9 | 3.03 | 3.15 | same | Illinois |
+| 7 | FGoult65 | 2022-08-15 07:46 | 9 | 3.32 | 3.73 | same | Michigan |
+| 8 | STattershaw49 | 2022-11-04 12:19 | 9 | 3.82 | 4.38 | same | Illinois |
+| 9 | EDoveston85 | 2022-09-19 11:20 | 8 | 1.58 | 1.75 | same | Illinois |
+| 10 | EDoveston85 | 2022-09-30 11:16 | 8 | 1.58 | 1.63 | same | Illinois |
+
+![Consecutive failures before a success, per run](charts/failure_run_lengths.png)
