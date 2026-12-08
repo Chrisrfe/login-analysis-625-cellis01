@@ -1,6 +1,6 @@
 # Findings and Interpretation
 
-**Course/NetID:** [fill in, e.g. "ACC 625, jsmith22"]
+**Course/NetID:** [ACC 625, Cellis01]
 
 This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, the CSVs, and the charts are the computed half of this lab; this file is the judgment half. Replace every bracketed placeholder below with your actual answer. A few sentences per item is normally enough.
 
@@ -12,11 +12,11 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 
 [The very top of the username failure-rate ranking is suspicious because not only does EJeanneau51 have a far higher volume of attempts but also an 81.99% failure rate.]
 
-**Post-termination logins:** [A sentence or two describing what you found.]
+**Post-termination logins:** [I found 4,595 logins (3,413 successful) by 5 employees after their termination date. The biggest is Kameko Mathwen, who was terminated in 2013 but still logged in over 3,200 times in 2022]
 
-**Inactive accounts (30+ days, not terminated):** [A sentence or two describing what you found.]
+**Inactive accounts (30+ days, not terminated):** [Two active employees haven't successfully logged in for 30+ days as of December 1, 2022: AFilon70 (107 days) and EJeanneau51 (45 days)]
 
-**Non-employee logins:** [A sentence or two describing what you found.]
+**Non-employee logins:** [There were 1,277 login attempts from a username not in the employee file, all from "Admin." None succeeded, and they came from 42 different countries, none of them the U.S.]
 
 ## Part 4 — Who deleted the records
 
@@ -77,12 +77,29 @@ I haven't run any of this, because I only have the holiday summary, not `login_l
 
 Your threshold and what the bot flagged:
 
-[What threshold or rule did you use, and how many pairs did it flag?]
+[I flagged any pair of consecutive U.S. logins by the same user that were at least 250 miles apart and implied a speed over 100 mph, since that's faster than anyone could drive and far enough that it would take a flight. This flagged 31 pairs, all from one user (MPiddlesden66), and none of them were on the same day]
 
 The agent's take:
-- Agent's answer: [paste it]
-- Do you agree? [yes/no, and why or why not]
+- Agent's answer: [All 31 flagged pairs belong to one account, MPiddlesden66, so this is really one case, and the pattern across pairs matters more than any single pair. Every flag is the same two areas about 1,760 to 1,790 miles apart: Santa Barbara, CA and Champaign–Urbana, IL. There are 18 Illinois-to-California flips and 13 the other way. All are overnight, and the later login always lands between 07:48 and 08:07. Each state reuses a small set of IPs (7 in California, 10 in Illinois). The slowest implied speed is 100.13 mph, so your threshold looks like about 100 mph. That means slower flips, such as over a weekend, aren't in this file.
+
+**What separates a worth-investigating pair from an explainable one**
+- **Feasibility:** Compare the elapsed time to a realistic door-to-door trip. The flight alone is about 3.5 hours, so anything under roughly 10 hours is hard to believe once airport and ground time are added.
+- **Repetition:** One trip is explainable. Back-and-forth within days is not.
+- **Error scale:** Imprecise geolocation is off by tens of miles, not 1,700, and it wouldn't land on the same two clusters over and over.
+- **VPN:** A VPN gives a fixed exit point no matter where the person is. These locations flip with the state, so a VPN doesn't fit.
+- **Corroboration:** Travel or PTO records, whether the employee is assigned to a site, device and MFA details, and whether the IPs have history for this user.
+
+**Three calls**
+
+1. **5324631 → 5324938 (Jun 16 23:46 IL → Jun 17 07:53 CA, 8.1 hours, 219 mph): investigate first.** This is effectively infeasible. It would mean leaving right after a late-night login and flying cross-country, and the arrival login then failed. I'd look at what the account did after that failure.
+
+2. **5437017 → 5439881 (Jul 5 14:41 CA → Jul 6 07:50 IL, 17.1 hours, 104 mph): probably explainable.** It pairs with 5403323 → 5404689 (Jun 29 → Jun 30, IL → CA), and together they bracket the July 4 week. That fits one trip out and back, and each leg fits one flight with a connection. I'd confirm it with a PTO or travel record and check that there are no Illinois logins between Jun 30 and Jul 5.
+
+3. **5532307 → 5534776 (Jul 20 15:13 IL → Jul 21 07:55 CA, 16.7 hours, 106 mph): fine alone, investigate in context.** The day before, 5523973 → 5526620 had the account moving California to Illinois (Jul 19 14:45 → Jul 20 07:50). So it crossed the country twice in about 41 hours, with a full workday of Illinois logins in between. One traveler doesn't do that, and credential sharing or two people using the account fits better.
+
+The best next test is to look for overlapping or same-day sessions from both states in the full log, since concurrent sessions would settle it. I'd also check whether the timestamps are local or server time, because the 07:50 login in both states looks like either one person's routine or a scheduled job. I only had the flagged file, so these checks need the full log and `employee_data.csv`.]
+- Do you agree? [I mostly agree. It makes sense to look at this as one case since all 31 flags are the same user going back and forth between Illinois and California, and I agree a VPN or bad location data wouldn't explain it. But the agent suggested checking for same-day logins from both states, and my bot already shows there aren't any, so I'm not fully convinced it's two people sharing the account. I'd still escalate it and ask for travel records before deciding.]
 
 ## Part 7 — What we found on our own
 
-[What did you look for? What (if anything) did you find? Do you think it's worth escalating? What's one additional check that would help you decide?]
+[I looked for users with a string of failed logins followed by a success. I found 1,038 runs of 5+ failures ending in a success, and 14 runs of 8+ failures within 5 minutes. Most look innocent: the success came from the same IP and state, at normal typing speed, usually from users who fail a lot anyway. What stands out is that nothing seems to lock the account. Users failed up to 16 times in a row and still got in, and POLICY.md doesn't mention a lockout rule. I'd escalate it as a possible control gap rather than an attack. One more check I'd run is whether other users failed from the same IP in the same few minutes, which would point to password spraying]
