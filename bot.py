@@ -608,6 +608,63 @@ def part3_employees(log, emp, facts, out):
     facts.add(3, "\n".join(rows))
 
 
+def join_checks(log, emp, facts, out):
+    """Console-only PASS/FAIL checks that Part 3's joins kept row counts.
+
+    Runs right after Part 3. Prints every result, then stops the run if
+    any check failed. Writes nothing to FACTS.md.
+    """
+    results = []
+
+    def check(label, passed, detail=""):
+        results.append(bool(passed))
+        print(f"  {'PASS' if passed else 'FAIL'}  {label}"
+              f"{'  (' + detail + ')' if detail else ''}")
+
+    n = len(log)
+    emp_users = set(emp["UserName"])
+    print("join checks:")
+
+    csv = pd.read_csv(out / "employee_logins.csv", dtype={"UserName": str},
+                      keep_default_na=False, na_values=[""])
+    check("employee_logins.csv rows == employees", len(csv) == len(emp),
+          f"{len(csv):,} vs {len(emp):,}")
+    check("employee_logins.csv UserName unique", csv["UserName"].is_unique)
+    check("employee_logins.csv usernames == employee file usernames",
+          set(csv["UserName"]) == emp_users)
+    emp_rows = int(log["UserName"].isin(emp_users).sum())
+    csv_total = int(csv["SuccessfulLogins"].sum() + csv["FailedLogins"].sum())
+    check("Successful + Failed == log rows for employee usernames",
+          csv_total == emp_rows, f"{csv_total:,} vs {emp_rows:,}")
+
+    non = non_employee_attempts(log, emp)
+    check("employee rows + non-employee rows == total log rows",
+          emp_rows + len(non) == n,
+          f"{emp_rows:,} + {len(non):,} vs {n:,}")
+    rates = username_failure_rates(log, emp)
+    check("failure-rate TotalAttempts sum == total log rows",
+          int(rates["TotalAttempts"].sum()) == n,
+          f"{int(rates['TotalAttempts'].sum()):,} vs {n:,}")
+
+    terminated = emp[emp["EndDate"].notna()]
+    joined = log[["UserName"]].merge(terminated[["UserName"]],
+                                     on="UserName", how="inner")
+    expected = int(log["UserName"].isin(set(terminated["UserName"])).sum())
+    check("termination join rows == log rows of terminated users",
+          len(joined) == expected, f"{len(joined):,} vs {expected:,}")
+    after = post_termination_logins(log, emp)
+    check("post-termination LogEntry unique and all in log",
+          after["LogEntry"].is_unique
+          and bool(after["LogEntry"].isin(log["LogEntry"]).all()),
+          f"{len(after):,} rows")
+    check("log LogEntry unique", log["LogEntry"].is_unique)
+
+    failed = results.count(False)
+    if failed:
+        raise SystemExit(f"join checks failed: {failed} of {len(results)}")
+    print(f"join checks passed: {len(results)} of {len(results)}")
+
+
 def part4(log, emp, facts, out):
     """Part 4 — Data integrity."""
 
@@ -624,7 +681,9 @@ def part7(log, emp, facts, out):
     """Part 7 — Find something on your own."""
 
 
-PARTS = [part2_basics, part3_employees, part4, part5, part6, part7]
+# Steps main() runs in order; join_checks runs right after Part 3.
+PARTS = [part2_basics, part3_employees, join_checks, part4, part5, part6,
+         part7]
 
 
 # ---------------------------------------------------------------- driver
