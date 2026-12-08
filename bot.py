@@ -375,6 +375,57 @@ def failure_rate_chart(rates: pd.DataFrame, overall_pct: float,
     return name
 
 
+def _ymd(value) -> str:
+    """Format a date as YYYY-MM-DD; blank (NaT) becomes 'blank'."""
+    return "blank" if pd.isna(value) else value.strftime("%Y-%m-%d")
+
+
+def post_termination_logins(log: pd.DataFrame, emp: pd.DataFrame) -> pd.DataFrame:
+    """Every login dated one day or more after the employee's EndDate.
+
+    Employees with a blank EndDate are excluded before any comparison.
+    Inner join (a row needs both a login and a termination date); rule is
+    Date - EndDate >= 1 day on calendar dates. Sorted by LogEntry asc.
+    """
+    terminated = emp[emp["EndDate"].notna()].copy()
+    terminated["EmployeeName"] = (terminated["FirstName"].str.strip() + " "
+                                  + terminated["LastName"].str.strip())
+    joined = log[["LogEntry", "UserName", "Date", "LoginSuccess"]].merge(
+        terminated[["UserName", "EmployeeName", "StartDate", "EndDate"]],
+        on="UserName", how="inner", validate="many_to_one",
+    )
+    after = joined[(joined["Date"] - joined["EndDate"])
+                   >= pd.Timedelta(days=1)]
+    after = after.rename(columns={"Date": "LoginDate"})
+    after = after.sort_values("LogEntry", kind="mergesort")
+    return after[["LogEntry", "UserName", "EmployeeName", "StartDate",
+                  "EndDate", "LoginDate", "LoginSuccess"]].reset_index(drop=True)
+
+
+def post_termination_summary(after: pd.DataFrame) -> pd.DataFrame:
+    """One row per employee with post-termination logins.
+
+    Sorted by login count desc, then UserName asc.
+    """
+    summary = (
+        after.assign(Success=after["LoginSuccess"] == "Success")
+        .groupby("UserName")
+        .agg(EmployeeName=("EmployeeName", "first"),
+             StartDate=("StartDate", "first"),
+             EndDate=("EndDate", "first"),
+             Logins=("LogEntry", "size"),
+             Successful=("Success", "sum"),
+             FirstLogin=("LoginDate", "min"),
+             LastLogin=("LoginDate", "max"))
+        .reset_index()
+    )
+    summary["Logins"] = summary["Logins"].astype("int64")
+    summary["Successful"] = summary["Successful"].astype("int64")
+    summary["Failed"] = summary["Logins"] - summary["Successful"]
+    return summary.sort_values(["Logins", "UserName"], ascending=[False, True],
+                               kind="mergesort").reset_index(drop=True)
+
+
 def part3_employees(log, emp, facts, out):
     """Part 3 — Employee analysis."""
     table = employee_login_counts(log, emp)
@@ -412,6 +463,49 @@ def part3_employees(log, emp, facts, out):
     facts.add(3, "\n".join(rows))
     chart = failure_rate_chart(rates, overall, out)
     facts.chart(3, "Failure rate vs. login volume, every username", chart)
+
+    after = post_termination_logins(log, emp)
+    summary = post_termination_summary(after)
+    n_terminated = int(emp["EndDate"].notna().sum())
+    n_blank = int(emp["EndDate"].isna().sum())
+    succ = int((after["LoginSuccess"] == "Success").sum())
+    facts.add(3, "### Logins after termination")
+    facts.add(3, f"Definition: a login counts when its Date is one day or "
+                 f"more after the employee's EndDate (Date − EndDate ≥ 1 day; "
+                 f"a login on the EndDate itself does not count). Only the "
+                 f"{n_terminated:,} employees with an EndDate are compared; "
+                 f"the {n_blank:,} with a blank EndDate are excluded. "
+                 f"Usernames not in the employee file are not included.")
+    facts.add(3, f"**Post-termination logins:** {len(after):,} logins "
+                 f"({succ:,} successful, {len(after) - succ:,} failed) by "
+                 f"{len(summary):,} employees")
+    rows = ["| UserName | EmployeeName | StartDate | EndDate "
+            "| Logins after EndDate | Successful | Failed "
+            "| First login after | Last login after |",
+            "|---|---|---|---|---:|---:|---:|---|---|"]
+    for _, r in summary.iterrows():
+        rows.append(f"| {r['UserName']} | {r['EmployeeName']} "
+                    f"| {_ymd(r['StartDate'])} | {_ymd(r['EndDate'])} "
+                    f"| {r['Logins']:,} | {r['Successful']:,} "
+                    f"| {r['Failed']:,} | {_ymd(r['FirstLogin'])} "
+                    f"| {_ymd(r['LastLogin'])} |")
+    rows.append(f"| **Total** | | | | **{len(after):,}** | **{succ:,}** "
+                f"| **{len(after) - succ:,}** | | |")
+    facts.add(3, "\n".join(rows))
+
+    listing = ["<details>",
+               f"<summary>Full list: {len(after):,} post-termination logins, "
+               f"sorted by LogEntry</summary>",
+               "",
+               "| LogEntry | EmployeeName | EndDate | LoginDate "
+               "| LoginSuccess |",
+               "|---:|---|---|---|---|"]
+    for le, name, end, day, ok in zip(after["LogEntry"], after["EmployeeName"],
+                                      after["EndDate"], after["LoginDate"],
+                                      after["LoginSuccess"]):
+        listing.append(f"| {le} | {name} | {_ymd(end)} | {_ymd(day)} | {ok} |")
+    listing += ["", "</details>"]
+    facts.add(3, "\n".join(listing))
 
 
 def part4(log, emp, facts, out):
