@@ -18,6 +18,7 @@ import matplotlib.ticker
 
 matplotlib.use("Agg")  # must be set before pyplot is imported
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 REPO = Path(__file__).resolve().parent
@@ -38,6 +39,7 @@ PART_TITLES = {
 # normal run). Only these files are ever deleted during cleanup.
 OWNED_CSVS: list[str] = [
     "employee_logins.csv",
+    "missing_log_entries.csv",
 ]
 
 # Files and folders bot.py must never delete or write.
@@ -665,8 +667,106 @@ def join_checks(log, emp, facts, out):
     print(f"join checks passed: {len(results)} of {len(results)}")
 
 
-def part4(log, emp, facts, out):
+def missing_log_entries(log: pd.DataFrame) -> pd.DataFrame:
+    """Every LogEntry number between min and max that is not in the log.
+
+    Single column MissingLogEntry, sorted ascending.
+    """
+    present = np.unique(log["LogEntry"].to_numpy())
+    full = np.arange(present[0], present[-1] + 1, dtype="int64")
+    missing = np.setdiff1d(full, present, assume_unique=True)
+    return pd.DataFrame({"MissingLogEntry": missing.astype("int64")})
+
+
+def gap_lengths(missing: pd.DataFrame) -> pd.DataFrame:
+    """Group consecutive missing numbers into gaps; count gaps by length."""
+    ids = missing["MissingLogEntry"].to_numpy()
+    if len(ids) == 0:
+        return pd.DataFrame({"GapLength": [], "Gaps": []}, dtype="int64")
+    gap_id = np.concatenate([[0], np.cumsum(np.diff(ids) != 1)])
+    lengths = pd.Series(gap_id).value_counts().rename("GapLength")
+    by = lengths.value_counts().rename("Gaps").rename_axis("GapLength")
+    return by.reset_index().sort_values("GapLength", kind="mergesort") \
+             .reset_index(drop=True).astype("int64")
+
+
+def duplicate_log_entries(log: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """LogEntry values that appear more than once.
+
+    Returns (counts by LogEntry, full rows), both sorted by LogEntry then
+    file order.
+    """
+    dup_mask = log["LogEntry"].duplicated(keep=False)
+    rows = log[dup_mask].reset_index(names="FileRow")
+    rows = rows.sort_values(["LogEntry", "FileRow"], kind="mergesort")
+    counts = (rows.groupby("LogEntry").size().rename("Occurrences")
+              .reset_index().astype("int64"))
+    return counts, rows.reset_index(drop=True)
+
+
+def part4_integrity(log, emp, facts, out):
     """Part 4 — Data integrity."""
+    lo, hi = int(log["LogEntry"].min()), int(log["LogEntry"].max())
+    expected = hi - lo + 1
+    unique = int(log["LogEntry"].nunique())
+    missing = missing_log_entries(log)
+    write_csv(missing, out, "missing_log_entries.csv")
+    gaps = gap_lengths(missing)
+    dup_counts, dup_rows = duplicate_log_entries(log)
+
+    ok = expected == unique + len(missing)
+    print(f"  {'PASS' if ok else 'FAIL'}  LogEntry range: expected == present "
+          f"+ missing  ({expected:,} vs {unique:,} + {len(missing):,})")
+    if not ok:
+        raise SystemExit("integrity check failed: LogEntry counts do not add up")
+
+    facts.add(4, "### Missing LogEntry numbers")
+    facts.add(4, "Definition: LogEntry should increase by exactly 1 for every "
+                 "attempt, with no gaps. Every whole number from the smallest "
+                 "to the largest LogEntry in the log is expected; any number "
+                 "not present is missing.")
+    facts.add(4, "\n".join([
+        "| Item | Value |", "|---|---:|",
+        f"| Smallest LogEntry | {lo:,} |",
+        f"| Largest LogEntry | {hi:,} |",
+        f"| LogEntry numbers expected in range | {expected:,} |",
+        f"| Log rows | {len(log):,} |",
+        f"| Distinct LogEntry values present | {unique:,} |",
+        f"| **Missing LogEntry numbers** | **{len(missing):,}** |",
+    ]))
+    if len(missing):
+        facts.add(4, f"**Missing LogEntry numbers:** {len(missing):,}, from "
+                     f"{int(missing['MissingLogEntry'].iloc[0]):,} to "
+                     f"{int(missing['MissingLogEntry'].iloc[-1]):,}. Full list "
+                     f"in missing_log_entries.csv (sorted ascending).")
+        rows = ["| Gap length (consecutive missing numbers) | Gaps "
+                "| Missing numbers |", "|---:|---:|---:|"]
+        rows += [f"| {g:,} | {n:,} | {g * n:,} |"
+                 for g, n in zip(gaps["GapLength"], gaps["Gaps"])]
+        rows.append(f"| **Total** | **{int(gaps['Gaps'].sum()):,}** "
+                    f"| **{len(missing):,}** |")
+        facts.add(4, "\n".join(rows))
+    else:
+        facts.add(4, "**Missing LogEntry numbers:** 0. "
+                     "missing_log_entries.csv is empty apart from its header.")
+
+    facts.add(4, "### Duplicate LogEntry values")
+    if len(dup_counts):
+        facts.add(4, f"**Duplicate LogEntry values:** {len(dup_counts):,} "
+                     f"values covering {len(dup_rows):,} rows")
+        rows = ["| LogEntry | Occurrences |", "|---:|---:|"]
+        rows += [f"| {e} | {c:,} |" for e, c in
+                 zip(dup_counts["LogEntry"], dup_counts["Occurrences"])]
+        facts.add(4, "\n".join(rows))
+        detail = ["| LogEntry | UserName | Date | LoginTime | LoginSuccess "
+                  "| IPAddress |", "|---:|---|---|---|---|---|"]
+        detail += [f"| {r.LogEntry} | {r.UserName} | {_ymd(r.Date)} "
+                   f"| {r.LoginTime} | {r.LoginSuccess} | {r.IPAddress} |"
+                   for r in dup_rows.itertuples()]
+        facts.add(4, "\n".join(detail))
+    else:
+        facts.add(4, f"**Duplicate LogEntry values:** 0. Every one of the "
+                     f"{len(log):,} log rows has a distinct LogEntry.")
 
 
 def part5(log, emp, facts, out):
@@ -682,8 +782,8 @@ def part7(log, emp, facts, out):
 
 
 # Steps main() runs in order; join_checks runs right after Part 3.
-PARTS = [part2_basics, part3_employees, join_checks, part4, part5, part6,
-         part7]
+PARTS = [part2_basics, part3_employees, join_checks, part4_integrity, part5,
+         part6, part7]
 
 
 # ---------------------------------------------------------------- driver
