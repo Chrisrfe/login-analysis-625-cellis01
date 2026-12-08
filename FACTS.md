@@ -4675,6 +4675,17 @@ Definition: a login counts when its Date is one day or more after the employee's
 
 </details>
 
+### Inactive accounts (30+ days, not terminated)
+
+Definition: not terminated = blank EndDate (469 employees). Only successful logins count; failed attempts do not reset the clock. In scope: the 466 current employees with at least one successful login in the data (3 never appear in the log; 0 have attempts but no successful login). TimeToLogin = 2022-12-01 − date of last successful login, in calendar days; flagged when TimeToLogin ≥ 30. Sorted by TimeToLogin descending, then UserName ascending.
+
+**Inactive accounts:** 2 as of 2022-12-01
+
+| UserName | LastLoginDate | TimeToLogin (days) |
+|---|---|---:|
+| AFilon70 | 2022-08-16 | 107 |
+| EJeanneau51 | 2022-10-17 | 45 |
+
 ## Part 4 — Data integrity
 
 _Not yet computed._
