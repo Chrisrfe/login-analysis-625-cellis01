@@ -42,11 +42,36 @@ I only had the policy and background document, not `login_log.csv.gz` or `employ
 
 Your baseline/expectation and what the bot found:
 
-[What did you expect, and what did the bot compute?]
+[I believe that holidays logins should be far below typical weekly logins, including possibly lower than a normal sundays login]
 
 The agent's take:
-- Agent's answer: [paste it]
-- Do you agree? [yes/no, and why or why not]
+- Agent's answer: [**Independence Day (2022-07-04) is the one that doesn't match.** The other three holidays ran at about 2% of baseline, with 164 to 180 attempts against roughly 8,000 on a normal Monday or Thursday. July 4 had 8,533 attempts, which is 105% of baseline.
+
+The success column shows that this volume isn't normal activity:
+
+| Holiday | Attempts | Successful | Failed |
+|---|---|---|---|
+| Memorial Day | 164 | 134 | 30 |
+| **Independence Day** | **8,533** | **75** | **8,458** |
+| Labor Day | 169 | 139 | 30 |
+| Thanksgiving | 180 | 139 | 41 |
+
+- **Success rate:** About 99% of the July 4 attempts failed. On the other holidays and on a normal day, roughly 80 to 82% succeeded.
+- **Legitimate use:** Successful logins were lower than on the other holidays (75 against about 135), so real employee activity looks as quiet as expected. The extra volume is almost all failures.
+- **Why the total hides it:** 8,533 sits inside the baseline min-max range (7,448 to 8,816). A check on total volume alone would have passed this day.
+
+This pattern is typical of a brute-force, password-spraying or credential-stuffing attempt. A misbehaving integration or service account stuck in a retry loop would look similar, so I'd test both explanations.
+
+**What I'd investigate, in order:**
+1. **Time profile.** Plot the failures by minute or hour. A flat, steady rate suggests automation, a short burst suggests an attack, and a rate that rises and falls suggests a person or a looping process.
+2. **Target usernames.** Count distinct usernames among the failures, and check how many belong to real employees and how many don't exist. Many usernames with a few attempts each points to spraying. One or a few usernames with thousands of attempts points to brute force or a stuck service account. This is where the full outer join matters: log usernames that match no employee are themselves evidence.
+3. **Source IPs and geography.** Count distinct IPs, countries and states, and compare them to the company's normal footprint. Check for one IP or a few, versus a large rotating set, and for foreign or hosting-provider ranges.
+4. **The 75 successes.** Check whether any success follows a run of failures for the same username or IP, since that could be a compromise. Check whether the successful users are active employees, and whether any belong to someone terminated before July 4.
+5. **Aftermath.** Look at those accounts' activity in the days after July 4, such as new locations, odd hours or a password change, and check whether the failures continued or stopped.
+6. **Log integrity.** Check for `LogEntry` gaps on or around this date. This ties back to the deleted-records question: if records were removed around a large attack, that matters, and it would be worth seeing whether IAbberley18 or HJosephson14 were active on that day.
+
+I haven't run any of this, because I only have the holiday summary, not `login_log.csv.gz`. Your baseline choice is reasonable here. Both baseline A and baseline B agree (8,095 and 8,360), so the result doesn't depend on which one you use.]
+- Do you agree? [Yes I agree because Independence Day is over 100% of the typical Monday logins]
 
 ## Part 6 — Travel distance
 
