@@ -704,6 +704,283 @@ def duplicate_log_entries(log: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame
     return counts, rows.reset_index(drop=True)
 
 
+GAP_SESSION_MINUTES = 5
+GAP_CONTROL_STRIDE = 10
+GAP_TOP_N = 10
+SCHEDULE_MIN_ATTEMPTS = 100
+# Users whose schedule-match rows are also shown when outside the top N.
+SCHEDULE_EXTRA_USERS = ["CBelvin7", "HJosephson14", "IAbberley18"]
+
+
+def gap_neighbors(log: pd.DataFrame) -> dict:
+    """Rows immediately before and after each gap, in LogEntry order.
+
+    Also returns the window: from the row before the first gap to the row
+    after the last gap, and the gap positions in LogEntry order.
+    """
+    ordered = log.sort_values("LogEntry", kind="mergesort").reset_index(drop=True)
+    ids = ordered["LogEntry"].to_numpy()
+    pos = np.where(np.diff(ids) > 1)[0]
+    before = ordered.iloc[pos].reset_index(drop=True)
+    after = ordered.iloc[pos + 1].reset_index(drop=True)
+    window = (ordered.iloc[pos[0]:pos[-1] + 2] if len(pos)
+              else ordered.iloc[0:0])
+    return {"ordered": ordered, "pos": pos, "before": before,
+            "after": after, "window": window,
+            "missing": (after["LogEntry"] - before["LogEntry"] - 1)
+            .astype("int64")}
+
+
+def gap_dates_table(gaps: dict, log: pd.DataFrame) -> pd.DataFrame:
+    """Gaps and missing numbers per date (dated by the row before the gap)."""
+    df = pd.DataFrame({"Date": gaps["before"]["Date"],
+                       "Missing": gaps["missing"]})
+    table = (df.groupby("Date")
+             .agg(Gaps=("Missing", "size"), MissingNumbers=("Missing", "sum"))
+             .reset_index())
+    attempts = log.groupby("Date").size().rename("Attempts")
+    table = table.merge(attempts, left_on="Date", right_index=True, how="left")
+    table["DayOfWeek"] = table["Date"].dt.day_name()
+    for col in ("Gaps", "MissingNumbers", "Attempts"):
+        table[col] = table[col].astype("int64")
+    return table.sort_values("Date", kind="mergesort").reset_index(drop=True)
+
+
+def _session_hits(times: dict, users: list, t1: np.ndarray, t2: np.ndarray,
+                  minutes: int) -> pd.Series:
+    """Per user: how many (t1, t2) pairs have one of the user's attempts
+    within `minutes` before the earlier time and within `minutes` after the
+    later time."""
+    w = np.timedelta64(minutes, "m")
+    lo, hi = np.minimum(t1, t2), np.maximum(t1, t2)
+    hits = {}
+    for u in users:
+        a = times[u]
+        before = (np.searchsorted(a, lo, "right")
+                  - np.searchsorted(a, lo - w, "left")) > 0
+        after = (np.searchsorted(a, hi + w, "right")
+                 - np.searchsorted(a, hi, "left")) > 0
+        hits[u] = int((before & after).sum())
+    return pd.Series(hits, dtype="int64")
+
+
+def gap_session_overlap(log: pd.DataFrame, gaps: dict,
+                        minutes: int = GAP_SESSION_MINUTES,
+                        stride: int = GAP_CONTROL_STRIDE) -> tuple[pd.DataFrame, int]:
+    """Gaps inside each user's own session vs. a deterministic control.
+
+    Control = every `stride`-th gap-free adjacent pair of rows (LogEntry
+    order) with both rows on a gap date. Expected = control hit rate x gaps.
+    Sorted by gaps inside desc, expected asc, UserName asc.
+    """
+    ordered = gaps["ordered"]
+    ids = ordered["LogEntry"].to_numpy()
+    ts = ordered["LoginDateTime"].to_numpy()
+    dates = ordered["Date"].to_numpy()
+    gap_dates = np.unique(gaps["before"]["Date"].to_numpy())
+    on_dates = np.isin(dates[:-1], gap_dates) & np.isin(dates[1:], gap_dates)
+    control = np.arange(len(ordered) - 1)[on_dates & (np.diff(ids) == 1)]
+    control = control[::stride]
+
+    users = sorted(ordered["UserName"].unique())
+    by_user = ordered.groupby("UserName")["LoginDateTime"]
+    times = {u: np.sort(g.to_numpy()) for u, g in by_user}
+    n_gaps = len(gaps["pos"])
+    gap_hits = _session_hits(times, users,
+                             gaps["before"]["LoginDateTime"].to_numpy(),
+                             gaps["after"]["LoginDateTime"].to_numpy(), minutes)
+    ctrl_hits = _session_hits(times, users, ts[control], ts[control + 1],
+                              minutes)
+    table = pd.DataFrame({"UserName": users,
+                          "GapsInside": gap_hits.reindex(users).to_numpy(),
+                          "Expected": (ctrl_hits.reindex(users).to_numpy()
+                                       / len(control) * n_gaps)})
+    table["Ratio"] = table["GapsInside"] / table["Expected"].where(
+        table["Expected"] > 0)
+    table = table.sort_values(["GapsInside", "Expected", "UserName"],
+                              ascending=[False, True, True], kind="mergesort")
+    return table.reset_index(drop=True), int(len(control))
+
+
+def gap_neighbor_counts(gaps: dict) -> pd.DataFrame:
+    """How often each username is the row just before or after a gap.
+
+    Expected = user's share of attempts in the window x neighbor slots.
+    Sorted by count desc, expected asc, UserName asc.
+    """
+    slots = 2 * len(gaps["pos"])
+    names = pd.concat([gaps["before"]["UserName"], gaps["after"]["UserName"]])
+    counts = names.value_counts().rename("NextToGaps")
+    share = gaps["window"]["UserName"].value_counts(normalize=True)
+    table = counts.to_frame().join(share.rename("Share"), how="left")
+    table = table.rename_axis("UserName").reset_index()
+    table["NextToGaps"] = table["NextToGaps"].astype("int64")
+    table["Expected"] = table["Share"] * slots
+    table["Ratio"] = table["NextToGaps"] / table["Expected"]
+    table = table.sort_values(["NextToGaps", "Expected", "UserName"],
+                              ascending=[False, True, True], kind="mergesort")
+    return table[["UserName", "NextToGaps", "Expected", "Ratio"]] \
+        .reset_index(drop=True)
+
+
+def _hour_day_dist(times: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+    """Share of attempts by hour (0-23) and by weekday (Monday-Sunday)."""
+    hours = times.dt.hour.value_counts(normalize=True) \
+        .reindex(range(24), fill_value=0).to_numpy()
+    days = times.dt.day_name().value_counts(normalize=True) \
+        .reindex(WEEKDAYS, fill_value=0).to_numpy()
+    return hours, days
+
+
+def _schedule_row(times: pd.Series, gap_h: np.ndarray,
+                  gap_d: np.ndarray) -> dict:
+    h, d = _hour_day_dist(times)
+    hour_match = 1 - 0.5 * float(np.abs(h - gap_h).sum())
+    day_match = 1 - 0.5 * float(np.abs(d - gap_d).sum())
+    day = times.dt.day_name()
+    return {"Attempts": int(len(times)), "HourMatch": hour_match,
+            "DayMatch": day_match, "Score": (hour_match + day_match) / 2,
+            "Pre11": float(times.dt.hour.lt(11).mean() * 100),
+            "After18": float(times.dt.hour.ge(18).mean() * 100),
+            "Fri": float((day == "Friday").mean() * 100),
+            "Sat": float((day == "Saturday").mean() * 100),
+            "Sun": float((day == "Sunday").mean() * 100)}
+
+
+def gap_schedule_match(gaps: dict,
+                       min_attempts: int = SCHEDULE_MIN_ATTEMPTS) -> tuple[pd.DataFrame, dict, dict]:
+    """How closely each user's window activity matches the gaps' timing.
+
+    Score = 1 - mean of the total-variation distances between the user's
+    hour-of-day and weekday shares and the gaps' (gaps timed by the row
+    before them). Users with >= min_attempts in the window. Sorted by score
+    desc, attempts desc, UserName asc. Also returns the gaps' own pattern
+    and the all-traffic baseline.
+    """
+    gap_times = gaps["before"]["LoginDateTime"]
+    gap_h, gap_d = _hour_day_dist(gap_times)
+    window = gaps["window"]
+    rows = []
+    for user, g in window.groupby("UserName", sort=True):
+        if len(g) >= min_attempts:
+            rows.append({"UserName": user,
+                         **_schedule_row(g["LoginDateTime"], gap_h, gap_d)})
+    table = pd.DataFrame(rows).sort_values(
+        ["Score", "Attempts", "UserName"], ascending=[False, False, True],
+        kind="mergesort").reset_index(drop=True)
+    table.insert(0, "Rank", range(1, len(table) + 1))
+    gap_row = _schedule_row(gap_times, gap_h, gap_d)
+    base_row = _schedule_row(window["LoginDateTime"], gap_h, gap_d)
+    return table, gap_row, base_row
+
+
+def gap_evidence(log: pd.DataFrame, facts: "Facts") -> None:
+    """Part 4 factual evidence tables around the missing LogEntry gaps."""
+    gaps = gap_neighbors(log)
+    if not len(gaps["pos"]):
+        facts.add(4, "### Evidence around the gaps")
+        facts.add(4, "No gaps, so no evidence tables.")
+        return
+    n_gaps = len(gaps["pos"])
+    win = gaps["window"]
+
+    dates = gap_dates_table(gaps, log)
+    ok = (int(dates["Gaps"].sum()) == n_gaps
+          and int(dates["MissingNumbers"].sum()) == int(gaps["missing"].sum()))
+    print(f"  {'PASS' if ok else 'FAIL'}  gap-dates totals match gap count "
+          f"({int(dates['Gaps'].sum()):,} gaps, "
+          f"{int(dates['MissingNumbers'].sum()):,} missing numbers)")
+    if not ok:
+        raise SystemExit("integrity check failed: gap-dates totals differ")
+
+    facts.add(4, "### Missing records: gap dates")
+    facts.add(4, "Method: a gap is a run of consecutive missing LogEntry "
+                 "numbers; each gap is dated by the row immediately before it "
+                 "in LogEntry order.")
+    rows = ["| Date | Day of week | Gaps | Missing numbers | Attempts that day |",
+            "|---|---|---:|---:|---:|"]
+    rows += [f"| {_ymd(d)} | {w} | {g:,} | {m:,} | {a:,} |"
+             for d, w, g, m, a in zip(dates["Date"], dates["DayOfWeek"],
+                                      dates["Gaps"], dates["MissingNumbers"],
+                                      dates["Attempts"])]
+    rows.append(f"| **Total ({len(dates):,} dates)** | | "
+                f"**{int(dates['Gaps'].sum()):,}** "
+                f"| **{int(dates['MissingNumbers'].sum()):,}** "
+                f"| **{int(dates['Attempts'].sum()):,}** |")
+    facts.add(4, "\n".join(rows))
+
+    overlap, n_ctrl = gap_session_overlap(log, gaps)
+    facts.add(4, f"### Missing records: session overlap "
+                 f"({GAP_SESSION_MINUTES}-minute window, gap dates only)")
+    facts.add(4, f"Method: a gap counts as inside a user's session when that "
+                 f"user has an attempt within {GAP_SESSION_MINUTES} minutes "
+                 f"before the row preceding the gap and within "
+                 f"{GAP_SESSION_MINUTES} minutes after the row following it. "
+                 f"Expected = the user's rate of passing the same test at every "
+                 f"{GAP_CONTROL_STRIDE}th gap-free adjacent pair of rows on the "
+                 f"{len(dates):,} gap dates ({n_ctrl:,} control positions, "
+                 f"chosen by LogEntry order) × {n_gaps:,} gaps. Ratio = "
+                 f"observed ÷ expected. Sorted by gaps inside descending, then "
+                 f"expected ascending, then UserName.")
+    rows = ["| Rank | UserName | Gaps inside session | Expected | Ratio |",
+            "|---:|---|---:|---:|---:|"]
+    for i, r in enumerate(overlap.head(GAP_TOP_N).itertuples(), 1):
+        ratio = "n/a" if pd.isna(r.Ratio) else f"{r.Ratio:.2f}"
+        rows.append(f"| {i} | {r.UserName} | {r.GapsInside:,} "
+                    f"| {r.Expected:.1f} | {ratio} |")
+    facts.add(4, "\n".join(rows))
+
+    nb = gap_neighbor_counts(gaps)
+    lo_id, hi_id = int(win["LogEntry"].iloc[0]), int(win["LogEntry"].iloc[-1])
+    facts.add(4, "### Missing records: users next to gaps")
+    facts.add(4, f"Method: counts how often each username is the row "
+                 f"immediately before or after a gap ({2 * n_gaps:,} positions, "
+                 f"2 per gap). Expected = the user's share of all attempts in "
+                 f"the window (LogEntry {lo_id:,} to {hi_id:,}, {len(win):,} "
+                 f"rows) × {2 * n_gaps:,}. Ratio = observed ÷ expected. Sorted "
+                 f"by count descending, then expected ascending, then UserName.")
+    rows = ["| Rank | UserName | Next to gaps | Expected | Ratio |",
+            "|---:|---|---:|---:|---:|"]
+    for i, r in enumerate(nb.head(GAP_TOP_N).itertuples(), 1):
+        rows.append(f"| {i} | {r.UserName} | {r.NextToGaps:,} "
+                    f"| {r.Expected:.1f} | {r.Ratio:.2f} |")
+    facts.add(4, "\n".join(rows))
+
+    sched, gap_row, base_row = gap_schedule_match(gaps)
+    facts.add(4, "### Missing records: schedule match")
+    facts.add(4, f"Method: for each user with at least "
+                 f"{SCHEDULE_MIN_ATTEMPTS:,} attempts in the window "
+                 f"({len(sched):,} users), compares the user's share of "
+                 f"attempts by hour of day and by day of week with the gaps' "
+                 f"shares (gaps timed by the row before them); match = 1 − "
+                 f"total-variation distance, Score = mean of hour and day "
+                 f"match (1 = identical). Sorted by score descending, then "
+                 f"attempts descending, then UserName.")
+    facts.add(4, "Caveat: the day-of-week part mostly reflects which dates the "
+                 "gaps fall on (none of the gap dates is a Sunday and only one "
+                 "is a Friday), not a schedule; the hour-of-day part is the "
+                 "more informative half.")
+
+    def fmt(label, r, rank=""):
+        return (f"| {rank} | {label} | {r['Attempts']:,} | {r['HourMatch']:.3f} "
+                f"| {r['DayMatch']:.3f} | {r['Score']:.3f} | {r['Pre11']:.1f}% "
+                f"| {r['After18']:.1f}% | {r['Fri']:.1f}% | {r['Sat']:.1f}% "
+                f"| {r['Sun']:.1f}% |")
+    header = ["| Rank | UserName | Attempts in window | Hour match | Day match "
+              "| Score | Before 11:00 | 18:00 or later | Fri | Sat | Sun |",
+              "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    rows = header + [fmt("_Gaps themselves_", gap_row),
+                     fmt("_All window traffic_", base_row)]
+    top = sched.head(GAP_TOP_N)
+    rows += [fmt(r["UserName"], r, r["Rank"]) for _, r in top.iterrows()]
+    extra = sched[sched["UserName"].isin(SCHEDULE_EXTRA_USERS)
+                  & ~sched["UserName"].isin(top["UserName"])]
+    if len(extra):
+        rows.append("| … | | | | | | | | | | |")
+        rows += [fmt(r["UserName"], r, r["Rank"]) for _, r in extra.iterrows()]
+    facts.add(4, "\n".join(rows))
+
+
 def part4_integrity(log, emp, facts, out):
     """Part 4 — Data integrity."""
     lo, hi = int(log["LogEntry"].min()), int(log["LogEntry"].max())
@@ -767,6 +1044,8 @@ def part4_integrity(log, emp, facts, out):
     else:
         facts.add(4, f"**Duplicate LogEntry values:** 0. Every one of the "
                      f"{len(log):,} log rows has a distinct LogEntry.")
+
+    gap_evidence(log, facts)
 
 
 def part5(log, emp, facts, out):
