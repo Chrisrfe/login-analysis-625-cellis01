@@ -297,6 +297,84 @@ def employee_login_counts(log: pd.DataFrame, emp: pd.DataFrame) -> pd.DataFrame:
     return table
 
 
+TOP_N_FAILURE = 15
+
+
+def username_failure_rates(log: pd.DataFrame, emp: pd.DataFrame) -> pd.DataFrame:
+    """Failure rate for every username with at least one attempt.
+
+    FailureRate = failed / total attempts, employee or not. Sorted by
+    FailureRate desc, TotalAttempts desc, UserName asc (unrounded rate).
+    """
+    failed = log["LoginSuccess"] == "Failure"
+    rates = (
+        pd.DataFrame({"UserName": log["UserName"], "Failed": failed})
+        .groupby("UserName")
+        .agg(TotalAttempts=("Failed", "size"), Failures=("Failed", "sum"))
+        .reset_index()
+    )
+    rates["TotalAttempts"] = rates["TotalAttempts"].astype("int64")
+    rates["Failures"] = rates["Failures"].astype("int64")
+    rates["FailureRate"] = rates["Failures"] / rates["TotalAttempts"]
+    rates["MatchesEmployee"] = rates["UserName"].isin(set(emp["UserName"]))
+    rates = rates.sort_values(
+        ["FailureRate", "TotalAttempts", "UserName"],
+        ascending=[False, False, True], kind="mergesort",
+    ).reset_index(drop=True)
+    rates.insert(0, "Rank", range(1, len(rates) + 1))
+    return rates
+
+
+def failure_rate_chart(rates: pd.DataFrame, overall_pct: float,
+                       out: Path) -> str:
+    """Scatter of failure rate vs total attempts for every username.
+
+    Top-N highlighted; non-employees in their own color; the top two and
+    every non-employee in the top N are labelled. Linear x-axis.
+    """
+    name = "failure_rate_vs_volume.png"
+    top = rates.head(TOP_N_FAILURE)
+    rest = rates.iloc[TOP_N_FAILURE:]
+    top_emp = top[top["MatchesEmployee"]]
+    top_non = top[~top["MatchesEmployee"]]
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.scatter(rest["TotalAttempts"], rest["FailureRate"] * 100,
+               s=14, color="#B0B0B0", alpha=0.7,
+               label=f"Other usernames ({len(rest):,})")
+    ax.scatter(top_emp["TotalAttempts"], top_emp["FailureRate"] * 100,
+               s=36, color="#DD8452", edgecolor="black", linewidth=0.5,
+               label=f"Top {TOP_N_FAILURE}: employee ({len(top_emp)})")
+    ax.scatter(top_non["TotalAttempts"], top_non["FailureRate"] * 100,
+               s=60, color="#C44E52", marker="D", edgecolor="black",
+               linewidth=0.5,
+               label=f"Top {TOP_N_FAILURE}: not an employee ({len(top_non)})")
+    ax.axhline(overall_pct, color="#4C72B0", linestyle="--", linewidth=1,
+               label=f"Overall failure rate ({overall_pct:.2f}%)")
+
+    labelled = pd.concat([top.head(2), top_non]).drop_duplicates("UserName")
+    labelled = labelled.sort_values("Rank", kind="mergesort")
+    for _, r in labelled.iterrows():
+        ax.annotate(
+            f"{r['UserName']}  {r['FailureRate'] * 100:.2f}% "
+            f"({r['Failures']:,} / {r['TotalAttempts']:,})",
+            (r["TotalAttempts"], r["FailureRate"] * 100),
+            xytext=(8, -4), textcoords="offset points", fontsize=9,
+        )
+
+    ax.set_title("Failure rate vs. login volume, every username in the log")
+    ax.set_xlabel("Total login attempts")
+    ax.set_ylabel("Failure rate (%)")
+    ax.set_ylim(0, 108)
+    ax.set_xlim(0, rates["TotalAttempts"].max() * 1.35)
+    ax.xaxis.set_major_formatter(
+        matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.legend(loc="center right", fontsize=9, frameon=True)
+    fig.tight_layout()
+    save_chart(fig, out, name)
+    return name
+
+
 def part3_employees(log, emp, facts, out):
     """Part 3 — Employee analysis."""
     table = employee_login_counts(log, emp)
@@ -309,6 +387,31 @@ def part3_employees(log, emp, facts, out):
                  f"successful and {int(table['FailedLogins'].sum()):,} failed "
                  f"logins across all employees; {inactive:,} employees have "
                  f"no login attempts (0 and 0).")
+
+    rates = username_failure_rates(log, emp)
+    overall = failure_pct(log)
+    median = round(float(rates["FailureRate"].median()) * 100, 2)
+    top = rates.head(TOP_N_FAILURE)
+    facts.add(3, f"### Username failure-rate ranking (top {TOP_N_FAILURE})")
+    facts.add(3, f"Definition: failure rate = failed attempts ÷ total "
+                 f"attempts, for every username with at least one attempt "
+                 f"in the log ({len(rates):,} usernames, "
+                 f"{int(rates['MatchesEmployee'].sum()):,} matching an "
+                 f"employee), whether or not it matches an employee. Sorted "
+                 f"by failure rate descending, ties broken by total attempts "
+                 f"descending, then UserName ascending. Overall failure rate "
+                 f"{overall:.2f}%; median username failure rate {median:.2f}%.")
+    rows = ["| Rank | UserName | Failure rate | Failures | Total attempts "
+            "| Matches employee |",
+            "|---:|---|---:|---:|---:|---|"]
+    for _, r in top.iterrows():
+        rows.append(f"| {r['Rank']} | {r['UserName']} "
+                    f"| {r['FailureRate'] * 100:.2f}% | {r['Failures']:,} "
+                    f"| {r['TotalAttempts']:,} "
+                    f"| {'Yes' if r['MatchesEmployee'] else 'No'} |")
+    facts.add(3, "\n".join(rows))
+    chart = failure_rate_chart(rates, overall, out)
+    facts.chart(3, "Failure rate vs. login volume, every username", chart)
 
 
 def part4(log, emp, facts, out):

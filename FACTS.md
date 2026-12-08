@@ -33,6 +33,30 @@ Definition: total login attempts by usernames found in employee_data.csv ÷ the 
 
 Cross-check: 1,035,745 successful and 255,158 failed logins across all employees; 1,003 employees have no login attempts (0 and 0).
 
+### Username failure-rate ranking (top 15)
+
+Definition: failure rate = failed attempts ÷ total attempts, for every username with at least one attempt in the log (472 usernames, 471 matching an employee), whether or not it matches an employee. Sorted by failure rate descending, ties broken by total attempts descending, then UserName ascending. Overall failure rate 19.85%; median username failure rate 18.69%.
+
+| Rank | UserName | Failure rate | Failures | Total attempts | Matches employee |
+|---:|---|---:|---:|---:|---|
+| 1 | Admin | 100.00% | 1,277 | 1,277 | No |
+| 2 | EJeanneau51 | 81.99% | 8,630 | 10,526 | Yes |
+| 3 | ABragger43 | 57.07% | 1,429 | 2,504 | Yes |
+| 4 | LEvennett22 | 53.36% | 786 | 1,473 | Yes |
+| 5 | MVedeniktov67 | 47.41% | 1,218 | 2,569 | Yes |
+| 6 | GDunstone64 | 47.09% | 1,215 | 2,580 | Yes |
+| 7 | MCowdray63 | 46.00% | 570 | 1,239 | Yes |
+| 8 | EMaclaine19 | 45.10% | 1,008 | 2,235 | Yes |
+| 9 | SSpeariett40 | 43.94% | 580 | 1,320 | Yes |
+| 10 | EDoveston85 | 41.42% | 1,748 | 4,220 | Yes |
+| 11 | JGuerra86 | 40.95% | 928 | 2,266 | Yes |
+| 12 | WDeller12 | 39.81% | 654 | 1,643 | Yes |
+| 13 | ZGirodias96 | 39.04% | 816 | 2,090 | Yes |
+| 14 | LMaylor89 | 37.61% | 510 | 1,356 | Yes |
+| 15 | MForrestor62 | 36.78% | 427 | 1,161 | Yes |
+
+![Failure rate vs. login volume, every username](charts/failure_rate_vs_volume.png)
+
 ## Part 4 — Data integrity
 
 _Not yet computed._
