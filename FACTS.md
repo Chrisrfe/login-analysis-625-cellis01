@@ -4774,9 +4774,99 @@ Definition: LogEntry should increase by exactly 1 for every attempt, with no gap
 
 **Duplicate LogEntry values:** 0. Every one of the 1,292,180 log rows has a distinct LogEntry.
 
+### Missing records: gap dates
+
+Method: a gap is a run of consecutive missing LogEntry numbers; each gap is dated by the row immediately before it in LogEntry order.
+
+| Date | Day of week | Gaps | Missing numbers | Attempts that day |
+|---|---|---:|---:|---:|
+| 2022-05-28 | Saturday | 34 | 36 | 2,083 |
+| 2022-05-30 | Monday | 1 | 1 | 164 |
+| 2022-05-31 | Tuesday | 19 | 20 | 7,535 |
+| 2022-06-01 | Wednesday | 53 | 56 | 8,576 |
+| 2022-06-02 | Thursday | 32 | 32 | 7,344 |
+| 2022-06-07 | Tuesday | 31 | 32 | 8,347 |
+| 2022-08-02 | Tuesday | 24 | 24 | 7,863 |
+| 2022-08-03 | Wednesday | 42 | 44 | 7,563 |
+| 2022-08-04 | Thursday | 58 | 63 | 8,218 |
+| 2022-08-05 | Friday | 11 | 12 | 8,218 |
+| 2022-08-06 | Saturday | 15 | 16 | 2,086 |
+| 2022-08-08 | Monday | 57 | 59 | 8,244 |
+| 2022-08-09 | Tuesday | 41 | 44 | 7,945 |
+| **Total (13 dates)** | | **418** | **439** | **84,186** |
+
+### Missing records: session overlap (5-minute window, gap dates only)
+
+Method: a gap counts as inside a user's session when that user has an attempt within 5 minutes before the row preceding the gap and within 5 minutes after the row following it. Expected = the user's rate of passing the same test at every 10th gap-free adjacent pair of rows on the 13 gap dates (8,377 control positions, chosen by LogEntry order) × 418 gaps. Ratio = observed ÷ expected. Sorted by gaps inside descending, then expected ascending, then UserName.
+
+| Rank | UserName | Gaps inside session | Expected | Ratio |
+|---:|---|---:|---:|---:|
+| 1 | IAbberley18 | 76 | 41.1 | 1.85 |
+| 2 | DElson29 | 71 | 51.3 | 1.38 |
+| 3 | AWaszkiewicz14 | 59 | 53.0 | 1.11 |
+| 4 | GWhitelock12 | 59 | 86.8 | 0.68 |
+| 5 | CGeri66 | 57 | 87.3 | 0.65 |
+| 6 | HJosephson14 | 54 | 31.1 | 1.73 |
+| 7 | BFateley41 | 46 | 63.5 | 0.72 |
+| 8 | MPhillpot35 | 45 | 45.9 | 0.98 |
+| 9 | NLax62 | 44 | 74.3 | 0.59 |
+| 10 | SBenito53 | 43 | 68.2 | 0.63 |
+
+### Missing records: users next to gaps
+
+Method: counts how often each username is the row immediately before or after a gap (836 positions, 2 per gap). Expected = the user's share of all attempts in the window (LogEntry 5,212,407 to 5,654,981, 442,136 rows) × 836. Ratio = observed ÷ expected. Sorted by count descending, then expected ascending, then UserName.
+
+| Rank | UserName | Next to gaps | Expected | Ratio |
+|---:|---|---:|---:|---:|
+| 1 | DElson29 | 18 | 6.5 | 2.77 |
+| 2 | CBelvin7 | 12 | 2.5 | 4.84 |
+| 3 | IAbberley18 | 12 | 5.8 | 2.07 |
+| 4 | ECarluccio12 | 11 | 1.7 | 6.45 |
+| 5 | ZGobert52 | 11 | 3.8 | 2.89 |
+| 6 | HJosephson14 | 11 | 4.2 | 2.61 |
+| 7 | SMundell30 | 10 | 3.1 | 3.18 |
+| 8 | JBachman67 | 10 | 5.0 | 2.02 |
+| 9 | HMacMenamin51 | 10 | 5.4 | 1.86 |
+| 10 | DTzuker11 | 9 | 2.6 | 3.47 |
+
+### Missing records: schedule match
+
+Method: for each user with at least 100 attempts in the window (471 users), compares the user's share of attempts by hour of day and by day of week with the gaps' shares (gaps timed by the row before them); match = 1 − total-variation distance, Score = mean of hour and day match (1 = identical). Sorted by score descending, then attempts descending, then UserName.
+
+Caveat: the day-of-week part mostly reflects which dates the gaps fall on (none of the gap dates is a Sunday and only one is a Friday), not a schedule; the hour-of-day part is the more informative half.
+
+| Rank | UserName | Attempts in window | Hour match | Day match | Score | Before 11:00 | 18:00 or later | Fri | Sat | Sun |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|  | _Gaps themselves_ | 418 | 1.000 | 1.000 | 1.000 | 0.0% | 27.5% | 2.6% | 11.7% | 0.0% |
+|  | _All window traffic_ | 442,136 | 0.619 | 0.776 | 0.698 | 33.8% | 10.0% | 18.4% | 4.8% | 1.8% |
+| 1 | EBillanie6 | 519 | 0.937 | 0.853 | 0.895 | 0.0% | 27.4% | 13.1% | 6.4% | 0.0% |
+| 2 | RAttow58 | 747 | 0.936 | 0.836 | 0.886 | 0.0% | 26.4% | 13.3% | 0.8% | 0.0% |
+| 3 | LSier16 | 523 | 0.942 | 0.825 | 0.883 | 0.0% | 26.0% | 15.1% | 6.7% | 0.0% |
+| 4 | DSketch54 | 1,330 | 0.939 | 0.827 | 0.883 | 0.0% | 29.5% | 16.0% | 8.6% | 0.0% |
+| 5 | RKupker51 | 585 | 0.949 | 0.815 | 0.882 | 0.0% | 24.8% | 16.6% | 3.6% | 2.6% |
+| 6 | AEmerson29 | 606 | 0.922 | 0.832 | 0.877 | 0.0% | 20.5% | 18.2% | 7.9% | 0.0% |
+| 7 | LFitzsimmons94 | 716 | 0.921 | 0.817 | 0.869 | 0.0% | 21.8% | 14.8% | 11.7% | 2.4% |
+| 8 | CBelvin7 | 1,312 | 0.896 | 0.827 | 0.861 | 0.0% | 19.8% | 12.0% | 10.6% | 1.8% |
+| 9 | CMaliphant89 | 526 | 0.933 | 0.784 | 0.859 | 0.0% | 28.9% | 20.0% | 1.9% | 1.1% |
+| 10 | ECarluccio12 | 902 | 0.944 | 0.772 | 0.858 | 0.0% | 30.9% | 16.4% | 2.0% | 3.2% |
+| … | | | | | | | | | | |
+| 18 | HJosephson14 | 2,225 | 0.951 | 0.729 | 0.840 | 0.0% | 23.1% | 20.7% | 3.3% | 0.0% |
+| 27 | IAbberley18 | 3,063 | 0.855 | 0.800 | 0.827 | 0.0% | 16.3% | 17.8% | 7.9% | 0.0% |
+
 ## Part 5 — Holidays
 
-_Not yet computed._
+Expected logins = Baseline A, the mean of the same weekday on every non-holiday date in 2022-05-01 to 2022-11-30 (min–max shown); Baseline B, the same weekday one week before and after, is a cross-check. Full detail in holiday_summary.csv.
+
+| Holiday | Date | Weekday | Actual attempts | Baseline A (min–max) | Baseline B | % of A | Actual successful | Baseline A successful | % of A successful |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Memorial Day | 2022-05-30 | Monday | 164 | 8,094.82 (7,448–8,816) | 8,322.50 | 2.03% | 134 | 6,534.00 | 2.05% |
+| Independence Day | 2022-07-04 | Monday | 8,533 | 8,094.82 (7,448–8,816) | 8,359.50 | 105.41% | 75 | 6,534.00 | 1.15% |
+| Labor Day | 2022-09-05 | Monday | 169 | 8,094.82 (7,448–8,816) | 8,111.50 | 2.09% | 139 | 6,534.00 | 2.13% |
+| Thanksgiving | 2022-11-24 | Thursday | 180 | 8,003.69 (7,293–8,822) | 8,262.00 | 2.25% | 139 | 6,453.72 | 2.15% |
+
+Baseline days used: Memorial Day: A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-05-23 and 2022-06-06; Independence Day: A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-06-27 and 2022-07-11; Labor Day: A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-08-29 and 2022-09-12; Thanksgiving: A: mean of 29 non-holiday Thursdays, 2022-05-01 to 2022-11-30; B: mean of 2022-11-17.
+
+![Holiday login attempts vs. Baseline A](charts/holiday_logins_vs_baseline.png)
 
 ## Part 6 — Travel distance
 

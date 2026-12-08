@@ -1,0 +1,5 @@
+Holiday,Date,Weekday,ActualAttempts,BaselineA,BaselineA_Min,BaselineA_Max,BaselineB,PctOfBaselineA,ActualSuccessful,BaselineA_Successful,PctOfBaselineA_Successful,BaselineMethod
+Memorial Day,2022-05-30,Monday,164,8094.82,7448,8816,8322.5,2.03,134,6534.0,2.05,"A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-05-23 and 2022-06-06"
+Independence Day,2022-07-04,Monday,8533,8094.82,7448,8816,8359.5,105.41,75,6534.0,1.15,"A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-06-27 and 2022-07-11"
+Labor Day,2022-09-05,Monday,169,8094.82,7448,8816,8111.5,2.09,139,6534.0,2.13,"A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-08-29 and 2022-09-12"
+Thanksgiving,2022-11-24,Thursday,180,8003.69,7293,8822,8262.0,2.25,139,6453.72,2.15,"A: mean of 29 non-holiday Thursdays, 2022-05-01 to 2022-11-30; B: mean of 2022-11-17"
