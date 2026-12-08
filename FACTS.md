@@ -29,7 +29,9 @@ Definition: total login attempts by usernames found in employee_data.csv ÷ the 
 
 ## Part 3 — Employee analysis
 
-_Not yet computed._
+**Employee login totals:** employee_logins.csv, 1,474 rows (one per employee)
+
+Cross-check: 1,035,745 successful and 255,158 failed logins across all employees; 1,003 employees have no login attempts (0 and 0).
 
 ## Part 4 — Data integrity
 

@@ -36,7 +36,9 @@ PART_TITLES = {
 
 # Every CSV bot.py writes, by file name in the output folder (repo root on a
 # normal run). Only these files are ever deleted during cleanup.
-OWNED_CSVS: list[str] = []
+OWNED_CSVS: list[str] = [
+    "employee_logins.csv",
+]
 
 # Files and folders bot.py must never delete or write.
 PROTECTED = {"data", "README.md", "INTERPRETATION.md", "bot.py"}
@@ -263,8 +265,50 @@ def part2_basics(log, emp, facts, out):
     facts.add(2, f"Definition: {AVG_DEFINITION} Excluded: {excluded}.")
 
 
-def part3(log, emp, facts, out):
+def employee_login_counts(log: pd.DataFrame, emp: pd.DataFrame) -> pd.DataFrame:
+    """Successful and failed logins per employee; 0 if none.
+
+    Counts per username first, then left-joins employee_data to the counts
+    so every employee is kept and non-employee usernames drop out.
+    """
+    counts = (
+        log.groupby(["UserName", "LoginSuccess"]).size()
+        .unstack("LoginSuccess", fill_value=0)
+        .reindex(columns=["Success", "Failure"], fill_value=0)
+        .rename(columns={"Success": "SuccessfulLogins",
+                         "Failure": "FailedLogins"})
+        .reset_index()
+    )
+    table = emp[["UserName", "FirstName", "LastName"]].merge(
+        counts, on="UserName", how="left", validate="one_to_one"
+    )
+    table["EmployeeName"] = (table["FirstName"].str.strip() + " "
+                             + table["LastName"].str.strip())
+    for col in ("SuccessfulLogins", "FailedLogins"):
+        table[col] = table[col].fillna(0).astype("int64")
+    table = table[["UserName", "EmployeeName",
+                   "SuccessfulLogins", "FailedLogins"]]
+    table = table.sort_values(["SuccessfulLogins", "UserName"],
+                              ascending=[False, True], kind="mergesort")
+    table = table.reset_index(drop=True)
+    if len(table) != len(emp):
+        raise SystemExit(f"employee_logins has {len(table)} rows, "
+                         f"expected {len(emp)} (one per employee)")
+    return table
+
+
+def part3_employees(log, emp, facts, out):
     """Part 3 — Employee analysis."""
+    table = employee_login_counts(log, emp)
+    write_csv(table, out, "employee_logins.csv")
+    inactive = int(((table["SuccessfulLogins"] == 0)
+                    & (table["FailedLogins"] == 0)).sum())
+    facts.add(3, f"**Employee login totals:** employee_logins.csv, "
+                 f"{len(table):,} rows (one per employee)")
+    facts.add(3, f"Cross-check: {int(table['SuccessfulLogins'].sum()):,} "
+                 f"successful and {int(table['FailedLogins'].sum()):,} failed "
+                 f"logins across all employees; {inactive:,} employees have "
+                 f"no login attempts (0 and 0).")
 
 
 def part4(log, emp, facts, out):
@@ -283,7 +327,7 @@ def part7(log, emp, facts, out):
     """Part 7 — Find something on your own."""
 
 
-PARTS = [part2_basics, part3, part4, part5, part6, part7]
+PARTS = [part2_basics, part3_employees, part4, part5, part6, part7]
 
 
 # ---------------------------------------------------------------- driver
