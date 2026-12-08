@@ -40,6 +40,7 @@ PART_TITLES = {
 OWNED_CSVS: list[str] = [
     "employee_logins.csv",
     "missing_log_entries.csv",
+    "holiday_summary.csv",
 ]
 
 # Files and folders bot.py must never delete or write.
@@ -1048,8 +1049,147 @@ def part4_integrity(log, emp, facts, out):
     gap_evidence(log, facts)
 
 
-def part5(log, emp, facts, out):
+HOLIDAYS = [
+    ("Memorial Day", pd.Timestamp("2022-05-30")),
+    ("Independence Day", pd.Timestamp("2022-07-04")),
+    ("Labor Day", pd.Timestamp("2022-09-05")),
+    ("Thanksgiving", pd.Timestamp("2022-11-24")),
+]
+
+
+def daily_counts(df: pd.DataFrame, start: pd.Timestamp,
+                 end: pd.Timestamp) -> pd.Series:
+    """Attempts per calendar day from start to end; days with none get 0."""
+    days = pd.date_range(start, end, freq="D")
+    return df.groupby("Date").size().reindex(days, fill_value=0) \
+        .astype("int64")
+
+
+def _baseline_a(daily: pd.Series, day: pd.Timestamp,
+                holidays: list) -> pd.Series:
+    """Same-weekday days in the period, holidays excluded."""
+    keep = (daily.index.dayofweek == day.dayofweek) & ~daily.index.isin(holidays)
+    return daily[keep]
+
+
+def _baseline_b_days(daily: pd.Series, day: pd.Timestamp,
+                     holidays: list) -> list:
+    """Same weekday one week before and after, if in the data and not a
+    holiday."""
+    week = pd.Timedelta(days=7)
+    return [d for d in (day - week, day + week)
+            if d in daily.index and d not in holidays]
+
+
+def holiday_baselines(log: pd.DataFrame) -> pd.DataFrame:
+    """Actual vs. expected logins on each holiday.
+
+    Baseline A = mean of the same weekday on every non-holiday date in the
+    log period (min/max kept). Baseline B = mean of the same weekday one
+    week before and after (skipping days outside the data or holidays).
+    Computed for all attempts and for successful logins.
+    """
+    start, end = log["Date"].min(), log["Date"].max()
+    all_daily = daily_counts(log, start, end)
+    ok_daily = daily_counts(log[log["LoginSuccess"] == "Success"], start, end)
+    hol_days = [d for _, d in HOLIDAYS]
+    rows = []
+    for name, day in HOLIDAYS:
+        a = _baseline_a(all_daily, day, hol_days)
+        a_ok = _baseline_a(ok_daily, day, hol_days)
+        b_days = _baseline_b_days(all_daily, day, hol_days)
+        actual, actual_ok = int(all_daily[day]), int(ok_daily[day])
+        base_a, base_a_ok = float(a.mean()), float(a_ok.mean())
+        base_b = float(all_daily[b_days].mean())
+        b_text = " and ".join(_ymd(d) for d in b_days)
+        rows.append({
+            "Holiday": name,
+            "Date": _ymd(day),
+            "Weekday": day.day_name(),
+            "ActualAttempts": actual,
+            "BaselineA": round(base_a, 2),
+            "BaselineA_Min": int(a.min()),
+            "BaselineA_Max": int(a.max()),
+            "BaselineB": round(base_b, 2),
+            "PctOfBaselineA": round(actual / base_a * 100, 2),
+            "ActualSuccessful": actual_ok,
+            "BaselineA_Successful": round(base_a_ok, 2),
+            "PctOfBaselineA_Successful": round(actual_ok / base_a_ok * 100, 2),
+            "BaselineMethod": (f"A: mean of {len(a)} non-holiday "
+                               f"{day.day_name()}s, {_ymd(start)} to "
+                               f"{_ymd(end)}; B: mean of {b_text}"),
+        })
+    return pd.DataFrame(rows)
+
+
+def holiday_chart(summary: pd.DataFrame, out: Path) -> str:
+    """Grouped bars per holiday: actual vs. Baseline A (all attempts), with
+    a min-max whisker on the baseline bar."""
+    name = "holiday_logins_vs_baseline.png"
+    x = np.arange(len(summary))
+    width = 0.38
+    fig, ax = plt.subplots(figsize=(10, 5.5))
+    actual = ax.bar(x - width / 2, summary["ActualAttempts"], width,
+                    color="#C44E52", label="Actual attempts")
+    base = summary["BaselineA"]
+    err = np.vstack([base - summary["BaselineA_Min"],
+                     summary["BaselineA_Max"] - base])
+    baseline = ax.bar(x + width / 2, base, width, color="#4C72B0",
+                      yerr=err, capsize=6, ecolor="black",
+                      error_kw={"linewidth": 1},
+                      label="Baseline A: same-weekday mean (whisker = min–max)")
+    ax.bar_label(actual, labels=[f"{v:,}" for v in summary["ActualAttempts"]],
+                 padding=3, fontsize=9)
+    ax.bar_label(baseline, labels=[f"{v:,.0f}" for v in base],
+                 padding=3, fontsize=9, label_type="center", color="white")
+    ax.set_xticks(x, [f"{h}\n{d} ({w[:3]})" for h, d, w in
+                      zip(summary["Holiday"], summary["Date"],
+                          summary["Weekday"])])
+    ax.set_ylabel("Login attempts (all)")
+    ax.set_title("Holiday login attempts vs. expected (Baseline A)")
+    ax.yaxis.set_major_formatter(
+        matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.set_ylim(0, float(summary["BaselineA_Max"].max()) * 1.15)
+    ax.legend(loc="upper right", fontsize=9)
+    fig.tight_layout()
+    save_chart(fig, out, name)
+    return name
+
+
+def part5_holidays(log, emp, facts, out):
     """Part 5 — Holidays."""
+    start, end = log["Date"].min(), log["Date"].max()
+    inside = all(start <= d <= end for _, d in HOLIDAYS)
+    print(f"  {'PASS' if inside else 'FAIL'}  all {len(HOLIDAYS)} holidays fall "
+          f"inside the log period ({_ymd(start)} to {_ymd(end)})")
+    if not inside:
+        raise SystemExit("holiday check failed: a holiday is outside the data")
+
+    summary = holiday_baselines(log)
+    write_csv(summary, out, "holiday_summary.csv")
+
+    facts.add(5, f"Expected logins = Baseline A, the mean of the same weekday "
+                 f"on every non-holiday date in {_ymd(start)} to {_ymd(end)} "
+                 f"(min–max shown); Baseline B, the same weekday one week "
+                 f"before and after, is a cross-check. Full detail in "
+                 f"holiday_summary.csv.")
+    rows = ["| Holiday | Date | Weekday | Actual attempts "
+            "| Baseline A (min–max) | Baseline B | % of A "
+            "| Actual successful | Baseline A successful | % of A successful |",
+            "|---|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for r in summary.itertuples():
+        rows.append(f"| {r.Holiday} | {r.Date} | {r.Weekday} "
+                    f"| {r.ActualAttempts:,} "
+                    f"| {r.BaselineA:,.2f} ({r.BaselineA_Min:,}–{r.BaselineA_Max:,}) "
+                    f"| {r.BaselineB:,.2f} | {r.PctOfBaselineA:.2f}% "
+                    f"| {r.ActualSuccessful:,} | {r.BaselineA_Successful:,.2f} "
+                    f"| {r.PctOfBaselineA_Successful:.2f}% |")
+    facts.add(5, "\n".join(rows))
+    facts.add(5, "Baseline days used: " + "; ".join(
+        f"{h}: {m}" for h, m in zip(summary["Holiday"],
+                                    summary["BaselineMethod"])) + ".")
+    chart = holiday_chart(summary, out)
+    facts.chart(5, "Holiday login attempts vs. Baseline A", chart)
 
 
 def part6(log, emp, facts, out):
@@ -1061,8 +1201,8 @@ def part7(log, emp, facts, out):
 
 
 # Steps main() runs in order; join_checks runs right after Part 3.
-PARTS = [part2_basics, part3_employees, join_checks, part4_integrity, part5,
-         part6, part7]
+PARTS = [part2_basics, part3_employees, join_checks, part4_integrity,
+         part5_holidays, part6, part7]
 
 
 # ---------------------------------------------------------------- driver

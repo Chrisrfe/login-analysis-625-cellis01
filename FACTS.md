@@ -4855,7 +4855,18 @@ Caveat: the day-of-week part mostly reflects which dates the gaps fall on (none 
 
 ## Part 5 — Holidays
 
-_Not yet computed._
+Expected logins = Baseline A, the mean of the same weekday on every non-holiday date in 2022-05-01 to 2022-11-30 (min–max shown); Baseline B, the same weekday one week before and after, is a cross-check. Full detail in holiday_summary.csv.
+
+| Holiday | Date | Weekday | Actual attempts | Baseline A (min–max) | Baseline B | % of A | Actual successful | Baseline A successful | % of A successful |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Memorial Day | 2022-05-30 | Monday | 164 | 8,094.82 (7,448–8,816) | 8,322.50 | 2.03% | 134 | 6,534.00 | 2.05% |
+| Independence Day | 2022-07-04 | Monday | 8,533 | 8,094.82 (7,448–8,816) | 8,359.50 | 105.41% | 75 | 6,534.00 | 1.15% |
+| Labor Day | 2022-09-05 | Monday | 169 | 8,094.82 (7,448–8,816) | 8,111.50 | 2.09% | 139 | 6,534.00 | 2.13% |
+| Thanksgiving | 2022-11-24 | Thursday | 180 | 8,003.69 (7,293–8,822) | 8,262.00 | 2.25% | 139 | 6,453.72 | 2.15% |
+
+Baseline days used: Memorial Day: A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-05-23 and 2022-06-06; Independence Day: A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-06-27 and 2022-07-11; Labor Day: A: mean of 28 non-holiday Mondays, 2022-05-01 to 2022-11-30; B: mean of 2022-08-29 and 2022-09-12; Thanksgiving: A: mean of 29 non-holiday Thursdays, 2022-05-01 to 2022-11-30; B: mean of 2022-11-17.
+
+![Holiday login attempts vs. Baseline A](charts/holiday_logins_vs_baseline.png)
 
 ## Part 6 — Travel distance
 
