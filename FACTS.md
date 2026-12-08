@@ -4868,6 +4868,77 @@ Baseline days used: Memorial Day: A: mean of 28 non-holiday Mondays, 2022-05-01 
 
 ![Holiday login attempts vs. Baseline A](charts/holiday_logins_vs_baseline.png)
 
+### Independence Day (2022-07-04) breakdown
+
+"Other holidays" below = Memorial Day, Labor Day, Thanksgiving, combined. Full username and country breakdown (every key seen on any of the four holidays) in holiday_july4_breakdown.csv.
+
+**1. By username:** top 10 of 73 usernames active on 7/4.
+
+Method: sorted by 7/4 attempts descending, then attempts on the other holidays descending, then UserName. 12 usernames have 2 attempts on 7/4; the first 7 of them by that order are shown.
+
+| UserName | 7/4 attempts | 7/4 successes | 7/4 failures | Matches employee | Other holidays attempts |
+|---|---:|---:|---:|---|---:|
+| EJeanneau51 | 8,445 | 1 | 8,444 | Yes | 0 |
+| CBeames92 | 3 | 2 | 1 | Yes | 3 |
+| NLax62 | 3 | 2 | 1 | Yes | 1 |
+| ETupman99 | 2 | 2 | 0 | Yes | 6 |
+| HMacMenamin51 | 2 | 1 | 1 | Yes | 2 |
+| AEnbury35 | 2 | 2 | 0 | Yes | 1 |
+| BStrand12 | 2 | 2 | 0 | Yes | 1 |
+| JBlakemore80 | 2 | 2 | 0 | Yes | 1 |
+| SBascomb96 | 2 | 2 | 0 | Yes | 1 |
+| TGawkes10 | 2 | 2 | 0 | Yes | 1 |
+
+**2. By country:**
+
+Method: every country seen on any of the four holidays; sorted by 7/4 attempts descending, then other-holiday attempts descending, then Country.
+
+| Country | 7/4 attempts | 7/4 successes | 7/4 failures | Other holidays attempts | Other holidays successes | Other holidays failures |
+|---|---:|---:|---:|---:|---:|---:|
+| North Korea | 8,444 | 0 | 8,444 | 0 | 0 | 0 |
+| United States | 89 | 75 | 14 | 513 | 412 | 101 |
+
+**3a. Distinct IP addresses per holiday:**
+
+| Holiday | Date | Attempts | Distinct IP addresses |
+|---|---|---:|---:|
+| Memorial Day | 2022-05-30 | 164 | 54 |
+| Independence Day | 2022-07-04 | 8,533 | 144 |
+| Labor Day | 2022-09-05 | 169 | 54 |
+| Thanksgiving | 2022-11-24 | 180 | 60 |
+
+**3b. Attempts by hour of day on 7/4:**
+
+Method: hour of LoginTime (00–23). Other holidays column = total attempts in that hour across the other 3 holidays ÷ 3.
+
+| Hour | 7/4 failures | 7/4 successes | 7/4 attempts | Other holidays avg attempts |
+|---:|---:|---:|---:|---:|
+| 00:00 | 0 | 0 | 0 | 0.0 |
+| 01:00 | 0 | 0 | 0 | 0.0 |
+| 02:00 | 0 | 0 | 0 | 0.0 |
+| 03:00 | 0 | 0 | 0 | 0.0 |
+| 04:00 | 2,940 | 0 | 2,940 | 0.0 |
+| 05:00 | 3,600 | 1 | 3,601 | 0.3 |
+| 06:00 | 1,904 | 2 | 1,906 | 4.3 |
+| 07:00 | 0 | 1 | 1 | 5.0 |
+| 08:00 | 0 | 5 | 5 | 12.3 |
+| 09:00 | 0 | 5 | 5 | 15.0 |
+| 10:00 | 1 | 14 | 15 | 15.7 |
+| 11:00 | 0 | 12 | 12 | 18.7 |
+| 12:00 | 2 | 5 | 7 | 18.3 |
+| 13:00 | 4 | 4 | 8 | 19.3 |
+| 14:00 | 1 | 6 | 7 | 14.0 |
+| 15:00 | 1 | 8 | 9 | 13.0 |
+| 16:00 | 2 | 3 | 5 | 9.3 |
+| 17:00 | 0 | 2 | 2 | 5.7 |
+| 18:00 | 0 | 2 | 2 | 4.0 |
+| 19:00 | 2 | 3 | 5 | 5.3 |
+| 20:00 | 0 | 2 | 2 | 4.3 |
+| 21:00 | 0 | 0 | 0 | 3.0 |
+| 22:00 | 0 | 0 | 0 | 1.0 |
+| 23:00 | 1 | 0 | 1 | 2.3 |
+| **Total** | **8,458** | **75** | **8,533** | **171.0** |
+
 ## Part 6 — Travel distance
 
 _Not yet computed._
