@@ -1530,13 +1530,224 @@ def part6_travel(log, emp, facts, out):
     facts.chart(6, "U.S. consecutive logins: distance vs. time", chart)
 
 
-def part7(log, emp, facts, out):
-    """Part 7 — Find something on your own."""
+RUN_MIN_REPORT = 5
+RUN_LONG = 8
+RUN_FAST_MINUTES = 5
+RUN_SPEED_BINS = [(-1.0, 5.0, "5 minutes or less"), (5.0, 60.0, "5 to 60 minutes"),
+                  (60.0, 480.0, "1 to 8 hours"), (480.0, 1440.0, "8 to 24 hours"),
+                  (1440.0, np.inf, "More than 24 hours")]
+SUCCESS_SOURCES = ["same IP, one IP throughout",
+                   "success IP among the failures' IPs",
+                   "different IP, same state", "different state"]
+
+
+def part7_scope(log: pd.DataFrame) -> pd.DataFrame:
+    """Rows for Part 7: everything except Admin and EJeanneau51's North
+    Korea rows (covered in Parts 3 and 5), sorted per user by time."""
+    keep = ~((log["UserName"] == "Admin")
+             | ((log["UserName"] == "EJeanneau51")
+                & (log["Country"] == "North Korea")))
+    return log[keep].sort_values(["UserName", "LoginDateTime", "LogEntry"],
+                                 kind="mergesort").reset_index(drop=True)
+
+
+def failure_runs(scope: pd.DataFrame) -> pd.DataFrame:
+    """One row per run of consecutive failures by one user that ends in
+    that user's next attempt succeeding."""
+    user = scope["UserName"].to_numpy()
+    fail = (scope["LoginSuccess"] == "Failure").to_numpy()
+    n = len(scope)
+    same_prev = np.r_[False, user[1:] == user[:-1]]
+    same_next = np.r_[user[:-1] == user[1:], False]
+    starts = np.where(fail & ~(np.r_[False, fail[:-1]] & same_prev))[0]
+    ends = np.where(fail & ~(np.r_[fail[1:], False] & same_next))[0]
+    succ = ends + 1
+    ok = (succ < n)
+    ok[ok] &= same_next[ends[ok]] & ~fail[succ[ok]]
+    starts, ends, succ = starts[ok], ends[ok], succ[ok]
+
+    run_id = np.full(n, -1)
+    lengths = ends - starts + 1
+    run_rows = np.repeat(np.arange(len(starts)), lengths)
+    positions = np.concatenate([np.arange(a, b + 1)
+                                for a, b in zip(starts, ends)]) \
+        if len(starts) else np.array([], dtype=int)
+    run_id[positions] = run_rows
+
+    ts = scope["LoginDateTime"].to_numpy()
+    ip = scope["IPAddress"].to_numpy()
+    st = scope["State"].to_numpy()
+    rows = pd.DataFrame({"run": run_rows, "ip": ip[positions],
+                         "state": st[positions]})
+    succ_ip, succ_st = ip[succ], st[succ]
+    rows["succ_ip"] = succ_ip[rows["run"]]
+    rows["succ_st"] = succ_st[rows["run"]]
+    per = rows.groupby("run").agg(
+        FailIPs=("ip", "nunique"), FailStates=("state", "nunique"))
+    per["ip_hit"] = (rows["ip"] == rows["succ_ip"]).groupby(rows["run"]).any()
+    per["st_hit"] = (rows["state"] == rows["succ_st"]).groupby(rows["run"]).any()
+
+    source = np.where(per["ip_hit"] & (per["FailIPs"] == 1), SUCCESS_SOURCES[0],
+             np.where(per["ip_hit"], SUCCESS_SOURCES[1],
+             np.where(per["st_hit"], SUCCESS_SOURCES[2], SUCCESS_SOURCES[3])))
+    minute = np.timedelta64(1, "m")
+    return pd.DataFrame({
+        "UserName": user[starts],
+        "Start": ts[starts],
+        "Failures": lengths.astype("int64"),
+        "FailMinutes": (ts[ends] - ts[starts]) / minute,
+        "ToSuccessMinutes": (ts[succ] - ts[starts]) / minute,
+        "FailIPs": per["FailIPs"].to_numpy().astype("int64"),
+        "FailStates": per["FailStates"].to_numpy().astype("int64"),
+        "SuccessIP": succ_ip, "SuccessState": succ_st,
+        "SuccessSource": source,
+        "EndsNextDay": (ts[succ].astype("datetime64[D]")
+                        != ts[starts].astype("datetime64[D]")),
+    })
+
+
+def run_length_counts(runs: pd.DataFrame, n_success: int,
+                      p_fail: float) -> pd.DataFrame:
+    """Observed runs ending in a success per length k, and the count
+    expected if attempts failed independently: n_success * p^k * (1 - p)."""
+    k = np.arange(1, int(runs["Failures"].max()) + 1) if len(runs) else np.array([1])
+    observed = runs["Failures"].value_counts().reindex(k, fill_value=0)
+    expected = n_success * (p_fail ** k) * (1 - p_fail)
+    return pd.DataFrame({"Length": k,
+                         "Observed": observed.to_numpy().astype("int64"),
+                         "Expected": expected})
+
+
+def run_length_chart(counts: pd.DataFrame, out: Path) -> str:
+    """Bar chart of run length vs. number of runs ending in a success (log
+    y), with the independence baseline as dots."""
+    name = "failure_run_lengths.png"
+    colors = np.where(counts["Length"] >= 10, "#C44E52",
+                      np.where(counts["Length"] >= RUN_MIN_REPORT, "#DD8452",
+                               "#B0B0B0"))
+    fig, ax = plt.subplots(figsize=(10, 5.5))
+    shown = counts["Observed"].where(counts["Observed"] > 0)
+    bars = ax.bar(counts["Length"], shown, color=colors, edgecolor="black",
+                  linewidth=0.4)
+    ax.bar_label(bars, labels=[f"{v:,}" if v > 0 else ""
+                               for v in counts["Observed"]],
+                 padding=2, fontsize=8)
+    ax.plot(counts["Length"], counts["Expected"], color="black", marker="o",
+            markersize=4, linewidth=0.8,
+            label="Expected if failures were independent")
+    ax.set_yscale("log")
+    ax.set_ylim(0.3, float(counts["Observed"].max()) * 4)
+    ax.set_xticks(counts["Length"])
+    ax.set_xlabel("Consecutive failures before a success (run length)")
+    ax.set_ylabel("Number of runs (log scale)")
+    ax.set_title("Consecutive failures before a success, per run (log scale)")
+    ax.yaxis.set_major_formatter(
+        matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}" if v >= 1
+                                        else f"{v:g}"))
+    from matplotlib.patches import Patch
+    handles = [Patch(color="#B0B0B0", label="1–4 failures"),
+               Patch(color="#DD8452", label=f"{RUN_MIN_REPORT}–9 failures"),
+               Patch(color="#C44E52", label="10 or more failures"),
+               ax.get_lines()[0]]
+    ax.legend(handles=handles, loc="upper right", fontsize=9)
+    fig.tight_layout()
+    save_chart(fig, out, name)
+    return name
+
+
+def part7_exploration(log, emp, facts, out):
+    """Part 7 — Find something on your own: failure runs ending in success."""
+    scope = part7_scope(log)
+    runs = failure_runs(scope)
+    n_success = int((scope["LoginSuccess"] == "Success").sum())
+    p_fail = float((scope["LoginSuccess"] == "Failure").mean())
+    counts = run_length_counts(runs, n_success, p_fail)
+
+    rep = runs[runs["Failures"] >= RUN_MIN_REPORT]
+    long = runs[runs["Failures"] >= RUN_LONG]
+    exp_rep = n_success * p_fail ** RUN_MIN_REPORT
+    exp_long = n_success * p_fail ** RUN_LONG
+    longest = int(runs["Failures"].max()) if len(runs) else 0
+
+    facts.add(7, "### Runs of consecutive failures that end in a success")
+    facts.add(7, f"Scope: every log row except the Admin account and "
+                 f"EJeanneau51's North Korea rows (covered in Parts 3 and 5): "
+                 f"{len(scope):,} rows. Method: for each username, attempts "
+                 f"sorted by LoginDateTime (ties by LogEntry); a run is an "
+                 f"unbroken streak of failures by one user, counted when that "
+                 f"user's next attempt succeeds. Baseline: if every attempt "
+                 f"failed independently at the overall failure rate "
+                 f"({p_fail * 100:.2f}%), runs of k or more ending in a "
+                 f"success ≈ successes ({n_success:,}) × rate^k. It ignores "
+                 f"per-user differences, so it is a yardstick, not a test.")
+    facts.add(7, "\n".join([
+        "| Measure | Observed | Expected if independent |", "|---|---:|---:|",
+        f"| Runs ending in a success (any length) | {len(runs):,} | |",
+        f"| Runs of {RUN_MIN_REPORT}+ failures ending in a success "
+        f"| {len(rep):,} ({rep['UserName'].nunique():,} users) "
+        f"| {exp_rep:,.0f} |",
+        f"| Runs of {RUN_LONG}+ failures ending in a success "
+        f"| {len(long):,} ({long['UserName'].nunique():,} users) "
+        f"| {exp_long:,.1f} |",
+        f"| Longest run ending in a success | {longest:,} failures | |",
+    ]))
+    facts.add(7, f"Runs of up to {longest:,} consecutive failures end in a "
+                 f"success; no run length is cut off.")
+
+    facts.add(7, f"**Fast vs. slow ({RUN_LONG}+ failures):** time from first "
+                 f"to last failure in the run.")
+    rows = ["| Span of the failures | Runs |", "|---|---:|"]
+    for lo, hi, label in RUN_SPEED_BINS:
+        m = (long["FailMinutes"] > lo) & (long["FailMinutes"] <= hi)
+        rows.append(f"| {label} | {int(m.sum()):,} |")
+    facts.add(7, "\n".join(rows))
+    fast = long[long["FailMinutes"] <= RUN_FAST_MINUTES]
+    slow = long[long["FailMinutes"] > 480]
+    gap = lambda r: float((r["FailMinutes"] / (r["Failures"] - 1) * 60).median())
+    facts.add(7, f"{int(slow['EndsNextDay'].sum()):,} of the {len(slow):,} "
+                 f"runs spanning more than 8 hours end on a later calendar "
+                 f"day. Median seconds between failures: {gap(fast):.1f} in "
+                 f"fast runs ({RUN_FAST_MINUTES} minutes or less), "
+                 f"{gap(rep):.1f} in all runs of {RUN_MIN_REPORT}+.")
+
+    facts.add(7, "**Where the success came from:** compared with the IP "
+                 "addresses and states of the failures in the same run.")
+    rows = [f"| Success came from | Runs of {RUN_LONG}+ "
+            f"| Runs of {RUN_MIN_REPORT}+ |", "|---|---:|---:|"]
+    for src in SUCCESS_SOURCES:
+        rows.append(f"| {src} | {int((long['SuccessSource'] == src).sum()):,} "
+                    f"| {int((rep['SuccessSource'] == src).sum()):,} |")
+    rows.append(f"| **Total** | **{len(long):,}** | **{len(rep):,}** |")
+    facts.add(7, "\n".join(rows))
+    facts.add(7, f"Runs of {RUN_LONG}+ whose failures span more than one "
+                 f"state: {int((long['FailStates'] > 1).sum()):,}; more than "
+                 f"one IP address: {int((long['FailIPs'] > 1).sum()):,}.")
+
+    top = fast.sort_values(["Failures", "FailMinutes", "UserName", "Start"],
+                           ascending=[False, True, True, True],
+                           kind="mergesort").head(GAP_TOP_N)
+    facts.add(7, f"**Top {len(top)} fast runs** ({RUN_LONG}+ failures within "
+                 f"{RUN_FAST_MINUTES} minutes; {len(fast):,} in total). Sorted "
+                 f"by failures descending, then minutes of failures, then "
+                 f"UserName, then start time.")
+    rows = ["| Rank | UserName | Started | Failures | Minutes of failures "
+            "| Minutes to success | Success IP | Success state |",
+            "|---:|---|---|---:|---:|---:|---|---|"]
+    for i, r in enumerate(top.itertuples(), 1):
+        same = "same" if r.SuccessSource in SUCCESS_SOURCES[:2] else "different"
+        rows.append(f"| {i} | {r.UserName} "
+                    f"| {pd.Timestamp(r.Start).strftime('%Y-%m-%d %H:%M')} "
+                    f"| {r.Failures:,} | {r.FailMinutes:.2f} "
+                    f"| {r.ToSuccessMinutes:,.2f} | {same} | {r.SuccessState} |")
+    facts.add(7, "\n".join(rows))
+
+    chart = run_length_chart(counts, out)
+    facts.chart(7, "Consecutive failures before a success, per run", chart)
 
 
 # Steps main() runs in order; join_checks runs right after Part 3.
 PARTS = [part2_basics, part3_employees, join_checks, part4_integrity,
-         part5_holidays, part6_travel, part7]
+         part5_holidays, part6_travel, part7_exploration]
 
 
 # ---------------------------------------------------------------- driver
